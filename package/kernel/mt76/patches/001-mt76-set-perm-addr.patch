@@ -1,0 +1,207 @@
+--- a/mac80211.c
++++ b/mac80211.c
+@@ -3,6 +3,8 @@
+  * Copyright (C) 2016 Felix Fietkau <nbd@nbd.name>
+  */
+ #include <linux/of.h>
++#include <linux/etherdevice.h>
++#include <linux/rtnetlink.h>
+ #include "mt76.h"
+ 
+ #define CHAN2G(_idx, _freq) {			\
+@@ -1421,3 +1423,41 @@ enum mt76_dfs_state mt76_phy_dfs_state(struct mt76_phy *phy)
+ 	return MT_DFS_STATE_ACTIVE;
+ }
+ EXPORT_SYMBOL_GPL(mt76_phy_dfs_state);
++static struct mt76_dev *mt76_hw_dev(struct ieee80211_hw *hw)
++{
++	struct mt76_phy *phy = hw->priv;
++
++	return phy->dev;
++}
++
++int mt76_set_perm_addr(struct ieee80211_hw *hw, const u8 *addr)
++{
++	struct mt76_dev *dev = mt76_hw_dev(hw);
++	struct wiphy *wiphy = hw->wiphy;
++	u8 old_addr[ETH_ALEN];
++	int ret = 0;
++
++	ASSERT_RTNL();
++
++	mutex_lock(&dev->mutex);
++	if (dev->phy.vif_mask || (dev->phy2 && dev->phy2->vif_mask)) {
++		ret = -EBUSY;
++		goto out;
++	}
++
++	ether_addr_copy(old_addr, dev->macaddr);
++	ether_addr_copy(dev->macaddr, addr);
++	if (dev->drv && dev->drv->set_perm_addr) {
++		ret = dev->drv->set_perm_addr(hw, addr);
++		if (ret)
++			ether_addr_copy(dev->macaddr, old_addr);
++	} else if (wiphy->addresses && wiphy->n_addresses) {
++		ether_addr_copy(wiphy->addresses[0].addr, addr);
++	}
++out:
++	mutex_unlock(&dev->mutex);
++
++	return ret;
++}
++EXPORT_SYMBOL_GPL(mt76_set_perm_addr);
++
+--- a/mt76.h
++++ b/mt76.h
+@@ -366,6 +366,8 @@ struct mt76_driver_ops {
+ 
+ 	void (*sta_remove)(struct mt76_dev *dev, struct ieee80211_vif *vif,
+ 			   struct ieee80211_sta *sta);
++
++	int (*set_perm_addr)(struct ieee80211_hw *hw, const u8 *addr);
+ };
+ 
+ struct mt76_channel_state {
+@@ -1204,4 +1206,6 @@ s8 mt76_get_rate_power_limits(struct mt76_phy *phy,
+ 			      struct mt76_power_limits *dest,
+ 			      s8 target_power);
+ 
++int mt76_set_perm_addr(struct ieee80211_hw *hw, const u8 *addr);
++
+ #endif
+--- a/mt7603/main.c
++++ b/mt7603/main.c
+@@ -793,6 +793,7 @@ const struct ieee80211_ops mt7603_ops = {
+ 	.set_tim = mt76_set_tim,
+ 	.get_survey = mt76_get_survey,
+ 	.get_antenna = mt76_get_antenna,
++	.set_perm_addr = mt76_set_perm_addr,
+ };
+ 
+ MODULE_LICENSE("Dual BSD/GPL");
+--- a/mt7615/main.c
++++ b/mt7615/main.c
+@@ -1371,6 +1371,7 @@ const struct ieee80211_ops mt7615_ops = {
+ 	.set_wakeup = mt7615_set_wakeup,
+ 	.set_rekey_data = mt7615_set_rekey_data,
+ #endif /* CONFIG_PM */
++	.set_perm_addr = mt76_set_perm_addr,
+ };
+ EXPORT_SYMBOL_GPL(mt7615_ops);
+ 
+--- a/mt76x0/pci.c
++++ b/mt76x0/pci.c
+@@ -85,6 +85,7 @@ static const struct ieee80211_ops mt76x0e_ops = {
+ 	.set_rts_threshold = mt76x02_set_rts_threshold,
+ 	.get_antenna = mt76_get_antenna,
+ 	.reconfig_complete = mt76x02_reconfig_complete,
++	.set_perm_addr = mt76_set_perm_addr,
+ };
+ 
+ static int mt76x0e_register_device(struct mt76x02_dev *dev)
+@@ -169,6 +170,7 @@ mt76x0e_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+ 		.sta_ps = mt76x02_sta_ps,
+ 		.sta_add = mt76x02_sta_add,
+ 		.sta_remove = mt76x02_sta_remove,
++		.set_perm_addr = mt76x02_set_perm_addr,
+ 	};
+ 	struct mt76x02_dev *dev;
+ 	struct mt76_dev *mdev;
+--- a/mt76x0/usb.c
++++ b/mt76x0/usb.c
+@@ -141,6 +141,7 @@ static const struct ieee80211_ops mt76x0u_ops = {
+ 	.set_tim = mt76_set_tim,
+ 	.release_buffered_frames = mt76_release_buffered_frames,
+ 	.get_antenna = mt76_get_antenna,
++	.set_perm_addr = mt76_set_perm_addr,
+ };
+ 
+ static int mt76x0u_init_hardware(struct mt76x02_dev *dev, bool reset)
+@@ -221,6 +222,7 @@ static int mt76x0u_probe(struct usb_interface *usb_intf,
+ 		.sta_ps = mt76x02_sta_ps,
+ 		.sta_add = mt76x02_sta_add,
+ 		.sta_remove = mt76x02_sta_remove,
++		.set_perm_addr = mt76x02_set_perm_addr,
+ 	};
+ 	struct usb_device *usb_dev = interface_to_usbdev(usb_intf);
+ 	struct mt76x02_dev *dev;
+--- a/mt76x02.h
++++ b/mt76x02.h
+@@ -285,4 +285,6 @@ mt76x02_rx_get_sta_wcid(struct mt76x02_sta *sta, bool unicast)
+ 		return &sta->vif->group_wcid;
+ }
+ 
++int mt76x02_set_perm_addr(struct ieee80211_hw *hw, const u8 *addr);
++
+ #endif /* __MT76x02_H */
+--- a/mt76x02_util.c
++++ b/mt76x02_util.c
+@@ -714,4 +714,23 @@ void mt76x02_config_mac_addr_list(struct mt76x02_dev *dev)
+ }
+ EXPORT_SYMBOL_GPL(mt76x02_config_mac_addr_list);
+ 
++int mt76x02_set_perm_addr(struct ieee80211_hw *hw, const u8 *addr)
++{
++	struct mt76_phy *phy = hw->priv;
++	struct mt76_dev *mdev = phy->dev;
++	struct mt76x02_dev *dev = (struct mt76x02_dev *)mdev;
++	struct wiphy *wiphy = hw->wiphy;
++	bool have_addr_list;
++
++	have_addr_list = wiphy->addresses == dev->macaddr_list &&
++			 wiphy->n_addresses == ARRAY_SIZE(dev->macaddr_list);
++
++	mt76x02_mac_setaddr(dev, addr);
++	if (have_addr_list)
++		mt76x02_config_mac_addr_list(dev);
++
++	return 0;
++}
++EXPORT_SYMBOL_GPL(mt76x02_set_perm_addr);
++
+ MODULE_LICENSE("Dual BSD/GPL");
+--- a/mt76x2/pci.c
++++ b/mt76x2/pci.c
+@@ -35,6 +35,7 @@ mt76x2e_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+ 		.sta_ps = mt76x02_sta_ps,
+ 		.sta_add = mt76x02_sta_add,
+ 		.sta_remove = mt76x02_sta_remove,
++		.set_perm_addr = mt76x02_set_perm_addr,
+ 	};
+ 	struct mt76x02_dev *dev;
+ 	struct mt76_dev *mdev;
+--- a/mt76x2/pci_main.c
++++ b/mt76x2/pci_main.c
+@@ -155,5 +155,6 @@ const struct ieee80211_ops mt76x2_ops = {
+ 	.get_antenna = mt76_get_antenna,
+ 	.set_rts_threshold = mt76x02_set_rts_threshold,
+ 	.reconfig_complete = mt76x02_reconfig_complete,
++	.set_perm_addr = mt76_set_perm_addr,
+ };
+ 
+--- a/mt76x2/usb.c
++++ b/mt76x2/usb.c
+@@ -63,6 +63,7 @@ static int mt76x2u_probe(struct usb_interface *intf,
+ 		.sta_ps = mt76x02_sta_ps,
+ 		.sta_add = mt76x2u_sta_add,
+ 		.sta_remove = mt76x02_sta_remove,
++		.set_perm_addr = mt76x02_set_perm_addr,
+ 	};
+ 	struct usb_device *udev = interface_to_usbdev(intf);
+ 	struct mt76x02_dev *dev;
+--- a/mt76x2/usb_main.c
++++ b/mt76x2/usb_main.c
+@@ -121,4 +121,5 @@ const struct ieee80211_ops mt76x2u_ops = {
+ 	.set_tim = mt76_set_tim,
+ 	.release_buffered_frames = mt76_release_buffered_frames,
+ 	.get_antenna = mt76_get_antenna,
++	.set_perm_addr = mt76_set_perm_addr,
+ };
+--- a/mt7915/main.c
++++ b/mt7915/main.c
+@@ -851,4 +851,5 @@ const struct ieee80211_ops mt7915_ops = {
+ #ifdef CONFIG_MAC80211_DEBUGFS
+ 	.sta_add_debugfs = mt7915_sta_add_debugfs,
+ #endif
++	.set_perm_addr = mt76_set_perm_addr,
+ };

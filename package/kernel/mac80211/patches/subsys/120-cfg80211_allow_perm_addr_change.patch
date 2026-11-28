@@ -1,6 +1,72 @@
+--- a/include/net/cfg80211.h
++++ b/include/net/cfg80211.h
+@@ -3436,6 +3436,9 @@ struct cfg80211_ops {
+ 				   const u8 *buf, size_t len,
+ 				   const u8 *dest, const __be16 proto,
+ 				   const bool noencrypt);
++
++	/* Refresh driver-owned address list after perm_addr changes. */
++	int	(*set_perm_addr)(struct wiphy *wiphy, const u8 *addr);
+ };
+ 
+ /*
+--- a/include/net/mac80211.h
++++ b/include/net/mac80211.h
+@@ -3824,6 +3824,9 @@ struct ieee80211_ops {
+ 	void (*del_nan_func)(struct ieee80211_hw *hw,
+ 			    struct ieee80211_vif *vif,
+ 			    u8 instance_id);
++
++	/* Update hardware address registers after perm_addr changes. */
++	int (*set_perm_addr)(struct ieee80211_hw *hw, const u8 *addr);
+ };
+ 
+ /**
+--- a/net/mac80211/cfg.c
++++ b/net/mac80211/cfg.c
+@@ -3789,6 +3789,25 @@ out:
+ 	return ret;
+ }
+ 
++static int ieee80211_set_perm_addr(struct wiphy *wiphy, const u8 *addr)
++{
++	struct ieee80211_local *local = wiphy_priv(wiphy);
++	int ret;
++
++	ASSERT_RTNL();
++
++	if (local->ops->set_perm_addr) {
++		ret = local->ops->set_perm_addr(&local->hw, addr);
++		if (ret)
++			return ret;
++	} else if (wiphy->addresses && wiphy->n_addresses) {
++		/* No driver hook: refresh the first address only. */
++		ether_addr_copy(wiphy->addresses[0].addr, addr);
++	}
++
++	return 0;
++}
++
+ const struct cfg80211_ops mac80211_config_ops = {
+ 	.add_virtual_intf = ieee80211_add_iface,
+ 	.del_virtual_intf = ieee80211_del_iface,
+@@ -3884,4 +3903,5 @@ const struct cfg80211_ops mac80211_config_ops = {
+ 	.set_multicast_to_unicast = ieee80211_set_multicast_to_unicast,
+ 	.tx_control_port = ieee80211_tx_control_port,
+ 	.get_txq_stats = ieee80211_get_txq_stats,
++	.set_perm_addr = ieee80211_set_perm_addr,
+ };
 --- a/net/wireless/sysfs.c
 +++ b/net/wireless/sysfs.c
-@@ -24,18 +24,35 @@ static inline struct cfg80211_registered
+@@ -13,6 +13,7 @@
+ #include <linux/netdevice.h>
+ #include <linux/nl80211.h>
+ #include <linux/rtnetlink.h>
++#include <linux/etherdevice.h>
+ #include <net/cfg80211.h>
+ #include "sysfs.h"
+ #include "core.h"
+@@ -24,18 +25,68 @@ static inline struct cfg80211_registered_device *dev_to_rdev(
  	return container_of(dev, struct cfg80211_registered_device, wiphy.dev);
  }
  
@@ -9,28 +75,64 @@
  static ssize_t name ## _show(struct device *dev,			\
  			      struct device_attribute *attr,		\
  			      char *buf)				\
- {									\
- 	return sprintf(buf, fmt "\n", dev_to_rdev(dev)->member);	\
- }									\
+-{									\
+-	return sprintf(buf, fmt "\n", dev_to_rdev(dev)->member);	\
+-}									\
 -static DEVICE_ATTR_RO(name)
++{								\
++	ssize_t ret;						\
++	bool locked;						\
++								\
++	/* Device removal holds RTNL; never block here. */	\
++	locked = rtnl_trylock();				\
++	ret = sprintf(buf, fmt "\n", dev_to_rdev(dev)->member);	\
++	if (locked)						\
++		rtnl_unlock();					\
++								\
++	return ret;						\
++}								\
 +static DEVICE_ATTR_##mode(name)
- 
--SHOW_FMT(index, "%d", wiphy_idx);
--SHOW_FMT(macaddress, "%pM", wiphy.perm_addr);
--SHOW_FMT(address_mask, "%pM", wiphy.addr_mask);
++
 +static ssize_t macaddress_store(struct device *dev,
 +				struct device_attribute *attr,
 +				const char *buf, size_t len)
 +{
++	struct cfg80211_registered_device *rdev = dev_to_rdev(dev);
++	struct wiphy *wiphy = &rdev->wiphy;
++	u8 old_addr[ETH_ALEN];
 +	u8 mac[ETH_ALEN];
++	int ret;
 +
 +	if (!mac_pton(buf, mac))
++		return -EINVAL;
++
++	if (!is_valid_ether_addr(mac))
 +		return -EINVAL;
 +
 +	if (buf[3 * ETH_ALEN - 1] && buf[3 * ETH_ALEN - 1] != '\n')
 +		return -EINVAL;
 +
-+	memcpy(dev_to_rdev(dev)->wiphy.perm_addr, mac, ETH_ALEN);
++	/* Sysfs removal holds RTNL; waiting would deadlock. */
++	if (!rtnl_trylock())
++		return -EBUSY;
++	ether_addr_copy(old_addr, wiphy->perm_addr);
++	ether_addr_copy(wiphy->perm_addr, mac);
++	ret = 0;
++	if (rdev->ops->set_perm_addr) {
++		ret = rdev->ops->set_perm_addr(wiphy, mac);
++	} else if (wiphy->addresses && wiphy->n_addresses) {
++		/* No driver hook: refresh the first address only. */
++		ether_addr_copy(wiphy->addresses[0].addr, mac);
++	}
++	if (ret)
++		ether_addr_copy(wiphy->perm_addr, old_addr);
++	rtnl_unlock();
+ 
+-SHOW_FMT(index, "%d", wiphy_idx);
+-SHOW_FMT(macaddress, "%pM", wiphy.perm_addr);
+-SHOW_FMT(address_mask, "%pM", wiphy.addr_mask);
++	if (ret)
++		return ret;
 +
 +	return strnlen(buf, len);
 +}
@@ -41,3 +143,24 @@
  
  static ssize_t name_show(struct device *dev,
  			 struct device_attribute *attr,
+@@ -54,12 +105,16 @@ static ssize_t addresses_show(struct device *dev,
+ 	struct wiphy *wiphy = &dev_to_rdev(dev)->wiphy;
+ 	char *start = buf;
+ 	int i;
++	bool locked;
+ 
++	locked = rtnl_trylock();
+ 	if (!wiphy->addresses)
+-		return sprintf(buf, "%pM\n", wiphy->perm_addr);
+-
+-	for (i = 0; i < wiphy->n_addresses; i++)
+-		buf += sprintf(buf, "%pM\n", wiphy->addresses[i].addr);
++		buf += sprintf(buf, "%pM\n", wiphy->perm_addr);
++	else
++		for (i = 0; i < wiphy->n_addresses; i++)
++			buf += sprintf(buf, "%pM\n", wiphy->addresses[i].addr);
++	if (locked)
++		rtnl_unlock();
+ 
+ 	return buf - start;
+ }

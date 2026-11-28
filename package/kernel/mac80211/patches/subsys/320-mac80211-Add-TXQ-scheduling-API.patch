@@ -49,7 +49,7 @@ Signed-off-by: Johannes Berg <johannes.berg@intel.com>
   *
   * For AP powersave TIM handling, the driver only needs to indicate if it has
   * buffered packets in the driver specific data structures by calling
-@@ -5979,7 +5985,8 @@ void ieee80211_unreserve_tid(struct ieee
+@@ -5982,7 +5988,8 @@ void ieee80211_unreserve_tid(struct ieee
   * ieee80211_tx_dequeue - dequeue a packet from a software tx queue
   *
   * @hw: pointer as obtained from ieee80211_alloc_hw()
@@ -59,7 +59,7 @@ Signed-off-by: Johannes Berg <johannes.berg@intel.com>
   *
   * Returns the skb if successful, %NULL if no frame was available.
   */
-@@ -5987,6 +5994,54 @@ struct sk_buff *ieee80211_tx_dequeue(str
+@@ -5990,6 +5997,54 @@ struct sk_buff *ieee80211_tx_dequeue(str
  				     struct ieee80211_txq *txq);
  
  /**
