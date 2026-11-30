@@ -9,7 +9,7 @@ Subject: [PATCH] configure.ac: fix build with older autotools
 
 --- a/configure.ac
 +++ b/configure.ac
-@@ -530,13 +530,13 @@ esac
+@@ -557,13 +557,13 @@ esac
  # Checks for declarations
  AC_CHECK_DECL(
  	[optreset],
@@ -18,7 +18,7 @@ Subject: [PATCH] configure.ac: fix build with older autotools
  		[HAVE_OPTRESET],
  		[1],
  		[Defined to 1 if the 'optreset' global variable is present.]
--	)
+-	),
 -	,
 -	[#include <getopt.h>]
 +	)],
