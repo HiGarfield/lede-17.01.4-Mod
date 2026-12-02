@@ -77,6 +77,9 @@ apply_cfg() {
 	local pids="$(pgrep -f "pppconnectcheck" | xargs)"
 	local cfg
 	[ -n "$pids" ] && kill -9 $pids
+	# A killed pppd cannot unlink its syncppp semaphores. Drop them before
+	# network reload starts a new batch of pppd processes.
+	rm -f /dev/shm/SYNCPPP_block /dev/shm/SYNCPPP_count
 	# uci commit without a config name commits every config staged in
 	# /tmp/.uci, including changes staged by unrelated processes.
 	for cfg in network firewall mwan3; do

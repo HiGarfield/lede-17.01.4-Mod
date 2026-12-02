@@ -34,4 +34,6 @@ end
 
 function redial()
 	os.execute("killall -9 pppd")
+	os.remove("/dev/shm/SYNCPPP_block")
+	os.remove("/dev/shm/SYNCPPP_count")
 end

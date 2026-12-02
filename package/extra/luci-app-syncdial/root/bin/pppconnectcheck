@@ -75,9 +75,9 @@ logger -t PPPoE-IFChecker "$pppupnum interfaces are online."
 	sleep $dialwait
 	while pgrep pppd >/dev/null 2>&1 ||
 		[ -f /dev/shm/SYNCPPP_block ] ||
-		[ -f /dev/shm/SYNCPPP_counts ]; do
+		[ -f /dev/shm/SYNCPPP_count ]; do
 		killall -9 pppd
-		rm -f /dev/shm/SYNCPPP_block /dev/shm/SYNCPPP_counts
+		rm -f /dev/shm/SYNCPPP_block /dev/shm/SYNCPPP_count
 	done
 	logger -t PPPoE-IFChecker "Start interfaces."
 	config_foreach ifs_opt_up "interface"
