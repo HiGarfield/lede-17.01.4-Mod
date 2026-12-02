@@ -53,7 +53,8 @@ ifs_add_checkwait() {
 		syncdial_is_number "$mwan3_up_time" || mwan3_up_time=1
 		inf_checkwait=$((mwan3_check_interval * mwan3_up_time))
 		[ "$inf_checkwait" -gt 3600 ] && inf_checkwait=3600
-		checkwait=$((checkwait + inf_checkwait))
+		# mwan3 tracks all interfaces in parallel: wait for the slowest one.
+		[ "$inf_checkwait" -gt "$checkwait" ] && checkwait=$inf_checkwait
 	}
 }
 
