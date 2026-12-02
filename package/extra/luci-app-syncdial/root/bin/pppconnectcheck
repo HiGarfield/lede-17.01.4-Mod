@@ -93,6 +93,9 @@ logger -t PPPoE-IFChecker "$pppupnum interfaces are online."
 		sleep 1
 	done
 	logger -t PPPoE-IFChecker "Start interfaces."
+	# The config may have changed during dialwait; reload it before bringing
+	# interfaces back up to avoid restoring sections that no longer exist.
+	config_load "network"
 	config_foreach ifs_opt_up "interface"
 	ifup wan
 	logger -t PPPoE-IFChecker "Interfaces restarted."
