@@ -2,6 +2,12 @@
 
 #PPPoE拨号在线接口数检测及重拨脚本
 
+# luci-reload passes ucitrack exec words verbatim; "-b" (or the legacy
+# literal "&" from older ucitrack entries) requests a detached check.
+case "$1" in
+	-b|'&') pppconnectcheck & exit 0 ;;
+esac
+
 CHECK_LOCK=/var/lock/syncdial-check
 exec 9>"$CHECK_LOCK" || exit 1
 flock -w 5 9 || {

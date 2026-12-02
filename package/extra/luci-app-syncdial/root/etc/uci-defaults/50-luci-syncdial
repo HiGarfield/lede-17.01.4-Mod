@@ -8,7 +8,7 @@ uci -q batch <<-EOF >/dev/null
 	add ucitrack syncdial
 	set ucitrack.@syncdial[-1].exec='/bin/genwancfg'
 	add ucitrack syncdial
-	set ucitrack.@syncdial[-1].exec='/bin/pppconnectcheck &'
+	set ucitrack.@syncdial[-1].exec='/bin/pppconnectcheck -b'
 	commit ucitrack
 EOF
 
