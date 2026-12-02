@@ -9,7 +9,7 @@ LUCI_TITLE:=Virtual WAN config generator
 LUCI_DEPENDS:=+kmod-macvlan +luci-app-mwan3
 LUCI_PKGARCH:=all
 PKG_VERSION:=2.0
-PKG_RELEASE:=22
+PKG_RELEASE:=23
 
 include $(TOPDIR)/feeds/luci/luci.mk
 
