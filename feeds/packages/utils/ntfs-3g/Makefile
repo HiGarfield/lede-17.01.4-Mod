@@ -6,12 +6,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ntfs-3g
-PKG_VERSION:=2026.11.30
+PKG_SOURCE_DATE:=2026-12-02
 PKG_RELEASE:=1
 
-PKG_SOURCE:=$(PKG_NAME)_ntfsprogs-$(PKG_VERSION).tgz
-PKG_SOURCE_URL:=https://www.tuxera.com/opensource/
-PKG_HASH:=ef7162b8a94dc1a718d6e1e035345ae5ab96e8fa662b08ffccf06dd46baded43
+PKG_SOURCE_PROTO:=git
+PKG_SOURCE_URL:=https://github.com/tuxera/ntfs-3g.git
+PKG_SOURCE_VERSION:=ff38bd642136e0ed96bf9e6627245dd054c16703
+PKG_MIRROR_HASH:=e169c953e201b4c1dd1be01d60d25a46a0bb9b73ad582e1b6b98e893bc6c735f
 
 PKG_MAINTAINER:=Ted Hess <thess@kitschensync.net>
 PKG_LICENSE:=GPL-2.0-only LGPL-2.1-or-later
@@ -29,6 +30,8 @@ PKG_RELEASE:=$(PKG_RELEASE)$(if $(CONFIG_PACKAGE_NTFS-3G_USE_LIBFUSE),-fuseext,-
 PKG_BUILD_DIR:= $(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)-$(PKG_RELEASE)
 
 include $(INCLUDE_DIR)/package.mk
+
+PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 
 define Package/ntfs-3g/common
   SECTION:=utils
@@ -142,7 +145,7 @@ endif
 define Build/Prepare
 	rm -rf $(PKG_BUILD_DIR)/
 	mkdir -p $(PKG_BUILD_DIR)/
-	$(TAR) -xzf $(DL_DIR)/$(PKG_SOURCE) -C $(PKG_BUILD_DIR) --strip 1
+	$(TAR) -xzf $(DL_DIR)/$(PKG_SOURCE) -C $(PKG_BUILD_DIR) --strip-components=1
 	$(Build/Patch)
 endef
 
