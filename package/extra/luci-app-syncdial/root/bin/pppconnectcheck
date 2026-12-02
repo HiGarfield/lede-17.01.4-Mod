@@ -73,11 +73,18 @@ logger -t PPPoE-IFChecker "$pppupnum interfaces are online."
 	config_foreach ifs_opt_down "interface"
 	ifdown wan
 	sleep $dialwait
+	wait_attempts=0
 	while pgrep pppd >/dev/null 2>&1 ||
 		[ -f /dev/shm/SYNCPPP_block ] ||
 		[ -f /dev/shm/SYNCPPP_count ]; do
-		killall -9 pppd
+		killall -9 pppd 2>/dev/null
 		rm -f /dev/shm/SYNCPPP_block /dev/shm/SYNCPPP_count
+		wait_attempts=$((wait_attempts + 1))
+		[ "$wait_attempts" -ge 30 ] && {
+			logger -t PPPoE-IFChecker "pppd did not stop in time."
+			break
+		}
+		sleep 1
 	done
 	logger -t PPPoE-IFChecker "Start interfaces."
 	config_foreach ifs_opt_up "interface"
