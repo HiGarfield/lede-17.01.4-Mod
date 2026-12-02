@@ -21,6 +21,12 @@ config_get wannum config wannum 0
 config_get minonlinenum config minonlinenum 0
 config_get dialwait config dialwait 25
 
+syncdial_is_number "$wannum" || wannum=0
+syncdial_is_number "$minonlinenum" || minonlinenum=0
+syncdial_is_number "$dialwait" || dialwait=25
+[ "$dialwait" -lt 25 ] && dialwait=25
+[ "$dialwait" -gt 86400 ] && dialwait=86400
+
 [ "$enabled" -eq 1 ] && [ "$dialchk" -eq 1 ] || exit 0
 
 [ "$minonlinenum" -gt "$wannum" ] && minonlinenum=$wannum
@@ -43,7 +49,10 @@ ifs_add_checkwait() {
 	echo "$ifn" | grep -q "^vwan[[:digit:]]\+$" && {
 		config_get mwan3_check_interval "$ifn" interval 5
 		config_get mwan3_up_time "$ifn" up 1
+		syncdial_is_number "$mwan3_check_interval" || mwan3_check_interval=5
+		syncdial_is_number "$mwan3_up_time" || mwan3_up_time=1
 		inf_checkwait=$((mwan3_check_interval * mwan3_up_time))
+		[ "$inf_checkwait" -gt 3600 ] && inf_checkwait=3600
 		checkwait=$((checkwait + inf_checkwait))
 	}
 }
