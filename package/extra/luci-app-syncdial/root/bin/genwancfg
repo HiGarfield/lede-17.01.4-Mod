@@ -75,8 +75,13 @@ pppoe_if_add() {
 
 apply_cfg() {
 	local pids="$(pgrep -f "pppconnectcheck" | xargs)"
+	local cfg
 	[ -n "$pids" ] && kill -9 $pids
-	uci -q commit
+	# uci commit without a config name commits every config staged in
+	# /tmp/.uci, including changes staged by unrelated processes.
+	for cfg in network firewall mwan3; do
+		uci -q commit "$cfg"
+	done
 	/etc/init.d/network reload
 	/etc/init.d/firewall reload
 	mwan3 restart
@@ -146,7 +151,6 @@ general_config_remove() {
 	mwan_cfg_del 'wan'
 	uci -q batch <<-EOF >/dev/null
 		set firewall.@zone[1].network="wan wan6"
-		commit
 	EOF
 }
 
