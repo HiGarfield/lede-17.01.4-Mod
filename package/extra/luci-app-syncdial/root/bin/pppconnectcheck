@@ -2,12 +2,15 @@
 
 #PPPoE拨号在线接口数检测及重拨脚本
 
-[ "$(pgrep -fl "pppconnectcheck" | grep -c "/bin/sh")" -gt 2 ] && {
+CHECK_LOCK=/var/lock/syncdial-check
+exec 9>"$CHECK_LOCK" || exit 1
+flock -w 5 9 || {
 	logger -t PPPoE-IFChecker "Another checker is running. Exit."
 	exit 1
 }
 
 . /lib/functions.sh
+. /lib/functions/syncdial.sh
 
 [ -f /etc/config/syncdial ] || exit 1
 
@@ -71,6 +74,8 @@ logger -t PPPoE-IFChecker "$pppupnum interfaces are online."
 	ifup wan
 	logger -t PPPoE-IFChecker "Interfaces restarted."
 	logger -t PPPoE-IFChecker "Another checker will be started."
+	# Pass the lock on to the next checker instead of exiting while holding it.
+	exec 9>&-
 	pppconnectcheck &
 	exit 0
 }
