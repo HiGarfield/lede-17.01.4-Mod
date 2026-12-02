@@ -120,10 +120,24 @@ check_remove_interface() {
 	}
 }
 
+remove_stale_macvlan_links() {
+	# Links created by this package are not managed by netifd, so removing
+	# their UCI sections alone leaves them attached to the old parent.
+	local dev
+	for dev in /sys/class/net/macvlan*; do
+		[ -d "$dev" ] || continue
+		dev=${dev##*/}
+		case "$dev" in
+			macvlan[0-9]*) ip link del dev "$dev" 2>/dev/null ;;
+		esac
+	done
+}
+
 general_config_remove() {
 	config_load network
 	config_foreach check_remove_device 'device'
 	config_foreach check_remove_interface 'interface'
+	remove_stale_macvlan_links
 	[ "$(uci -q get network.wan.proto)" = "none" ] && {
 		uci -q set network.wan.proto=pppoe
 	}
