@@ -2,9 +2,12 @@
 
 touch /etc/config/syncdial
 
+# Remove every stale entry; two fixed deletes leave extra sections behind.
+while uci -q get ucitrack.@syncdial[-1] >/dev/null; do
+	uci -q delete ucitrack.@syncdial[-1]
+done
+
 uci -q batch <<-EOF >/dev/null
-	delete ucitrack.@syncdial[-1]
-	delete ucitrack.@syncdial[-1]
 	add ucitrack syncdial
 	set ucitrack.@syncdial[-1].exec='/bin/genwancfg'
 	add ucitrack syncdial
