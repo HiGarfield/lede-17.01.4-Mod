@@ -15,7 +15,7 @@ enabled = s:option(Flag, "enabled", translate("Enable"))
 enabled.rmempty = false
 
 wannum = s:option(Value, "wannum", translate("Number of virtual WAN interfaces"))
-wannum.datatype = "and(uinteger,range(0,20))"
+wannum.datatype = "and(uinteger,range(1,20))"
 wannum.optional = false
 
 dialchk = s:option(Flag, "dialchk", translate("Enable dial check"))
