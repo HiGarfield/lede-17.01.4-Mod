@@ -10,10 +10,17 @@ esac
 
 CHECK_LOCK=/var/lock/syncdial-check
 exec 9>"$CHECK_LOCK" || exit 1
-flock -w 5 9 || {
-	logger -t PPPoE-IFChecker "Another checker is running. Exit."
-	exit 1
-}
+# BusyBox flock supports -n but not -w; retry briefly so the handoff from
+# the previous checker does not race with this one.
+lock_attempts=0
+while ! flock -n 9; do
+	lock_attempts=$((lock_attempts + 1))
+	[ "$lock_attempts" -ge 5 ] && {
+		logger -t PPPoE-IFChecker "Another checker is running. Exit."
+		exit 1
+	}
+	sleep 1
+done
 
 . /lib/functions.sh
 . /lib/functions/syncdial.sh
