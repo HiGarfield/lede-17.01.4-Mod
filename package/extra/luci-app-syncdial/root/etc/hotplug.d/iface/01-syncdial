@@ -15,11 +15,19 @@ elif [ "$ACTION" = "ifup" ]; then
 		syncdial_is_number "$wannum" || wannum=0
 		[ "$wannum" -gt 20 ] && wannum=20
 		for i in $(seq 1 "$wannum"); do
-			[ -d "/sys/class/net/macvlan$i" ] || {
-				ip link add link "$ifname" name "macvlan$i" type macvlan
-				ifconfig "macvlan$i" hw ether "$(generate_rand_mac)"
-				ifconfig "macvlan$i" up
-			}
+			if [ -d "/sys/class/net/macvlan$i" ]; then
+				# Reuse an existing link only when it is still attached to
+				# the current WAN device; otherwise recreate it.
+				parent_idx=$(cat "/sys/class/net/$ifname/ifindex" 2>/dev/null)
+				dev_idx=$(cat "/sys/class/net/macvlan$i/iflink" 2>/dev/null)
+				if [ -z "$dev_idx" ] || [ "$dev_idx" = "$parent_idx" ]; then
+					continue
+				fi
+				ip link del dev "macvlan$i" 2>/dev/null
+			fi
+			ip link add link "$ifname" name "macvlan$i" type macvlan
+			ifconfig "macvlan$i" hw ether "$(generate_rand_mac)"
+			ifconfig "macvlan$i" up
 		done
 	}
 fi
