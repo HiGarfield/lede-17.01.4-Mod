@@ -26,7 +26,7 @@ Co-authored-by: HiGarfield <32226909+HiGarfield@users.noreply.github.com>
 
 --- a/drivers/net/wireless/ath/ath10k/core.h
 +++ b/drivers/net/wireless/ath/ath10k/core.h
-@@ -1108,6 +1108,7 @@ struct ath10k {
+@@ -1112,6 +1112,7 @@ struct ath10k {
  
  	struct {
  		/* protected by data_lock */
