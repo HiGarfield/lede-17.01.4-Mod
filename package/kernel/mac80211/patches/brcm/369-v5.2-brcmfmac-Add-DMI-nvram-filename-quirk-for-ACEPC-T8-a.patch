@@ -28,21 +28,25 @@ Signed-off-by: Kalle Valo <kvalo@codeaurora.org>
 
 --- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/dmi.c
 +++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/dmi.c
-@@ -31,6 +31,10 @@ struct brcmf_dmi_data {
+@@ -31,6 +31,12 @@ struct brcmf_dmi_data {
  
  /* NOTE: Please keep all entries sorted alphabetically */
  
++#if LINUX_VERSION_IS_GEQ(4,18,0)
 +static const struct brcmf_dmi_data acepc_t8_data = {
 +	BRCM_CC_4345_CHIP_ID, 6, "acepc-t8"
 +};
++#endif
 +
  static const struct brcmf_dmi_data gpd_win_pocket_data = {
  	BRCM_CC_4356_CHIP_ID, 2, "gpd-win-pocket"
  };
-@@ -49,6 +53,28 @@ static const struct brcmf_dmi_data pov_t
+@@ -48,6 +54,30 @@ static const struct brcmf_dmi_data pov_t
+ };
  
  static const struct dmi_system_id dmi_platform_data[] = {
- 	{
++#if LINUX_VERSION_IS_GEQ(4,18,0)
++	{
 +		/* ACEPC T8 Cherry Trail Z8350 mini PC */
 +		.matches = {
 +			DMI_EXACT_MATCH(DMI_BOARD_VENDOR, "To be filled by O.E.M."),
@@ -64,7 +68,7 @@ Signed-off-by: Kalle Valo <kvalo@codeaurora.org>
 +		},
 +		.driver_data = (void *)&acepc_t8_data,
 +	},
-+	{
++#endif
+ 	{
  		/* Match for the GPDwin which unfortunately uses somewhat
  		 * generic dmi strings, which is why we test for 4 strings.
- 		 * Comparing against 23 other byt/cht boards, board_vendor
