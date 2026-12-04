@@ -299,3 +299,20 @@ Signed-off-by: LunaticUrey <lunaticurey@gmail.com>
 +}
 +#endif
 +#endif
+--- /dev/null
++++ b/backport-include/linux/bcma/bcma_driver_chipcommon.h
+@@ -0,0 +1,14 @@
++#ifndef __BACKPORT_LINUX_BCMA_DRIVER_CHIPCOMMON_H
++#define __BACKPORT_LINUX_BCMA_DRIVER_CHIPCOMMON_H
++#include_next <linux/bcma/bcma_driver_chipcommon.h>
++
++#ifndef BCMA_CC_PMU_CHIPCTL_ADDR
++#define BCMA_CC_PMU_CHIPCTL_ADDR 0x0650
++#endif
++#ifndef BCMA_CC_PMU_CHIPCTL_DATA
++#define BCMA_CC_PMU_CHIPCTL_DATA 0x0654
++#endif
++#ifndef BCMA_CC_CAP_EXT_AOB_PRESENT
++#define BCMA_CC_CAP_EXT_AOB_PRESENT 0x00000040
++#endif
++#endif
