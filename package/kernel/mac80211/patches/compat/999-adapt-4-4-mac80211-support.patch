@@ -316,3 +316,31 @@ Signed-off-by: LunaticUrey <lunaticurey@gmail.com>
 +#define BCMA_CC_CAP_EXT_AOB_PRESENT 0x00000040
 +#endif
 +#endif
+--- /dev/null
++++ b/backport-include/linux/ssb/ssb.h
+@@ -0,0 +1,25 @@
++#ifndef __BACKPORT_LINUX_SSB_H
++#define __BACKPORT_LINUX_SSB_H
++#include_next <linux/ssb/ssb.h>
++
++#ifndef CONFIG_SSB_BLOCKIO
++static inline void ssb_block_read(struct ssb_device *dev, void *buffer,
++				  size_t count, u16 offset, u8 reg_width)
++{
++	u32 *buf = buffer;
++	size_t i;
++
++	for (i = 0; i < count / 4; i++)
++		buf[i] = ssb_read32(dev, offset + i * 4);
++}
++static inline void ssb_block_write(struct ssb_device *dev, const void *buffer,
++				   size_t count, u16 offset, u8 reg_width)
++{
++	const u32 *buf = buffer;
++	size_t i;
++
++	for (i = 0; i < count / 4; i++)
++		ssb_write32(dev, offset + i * 4, buf[i]);
++}
++#endif
++#endif
