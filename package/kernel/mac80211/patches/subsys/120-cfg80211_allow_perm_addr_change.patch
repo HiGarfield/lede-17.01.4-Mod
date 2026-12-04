@@ -50,7 +50,7 @@
  const struct cfg80211_ops mac80211_config_ops = {
  	.add_virtual_intf = ieee80211_add_iface,
  	.del_virtual_intf = ieee80211_del_iface,
-@@ -3884,4 +3903,5 @@ const struct cfg80211_ops mac80211_config_ops = {
+@@ -3884,4 +3903,5 @@ const struct cfg80211_ops mac80211_confi
  	.set_multicast_to_unicast = ieee80211_set_multicast_to_unicast,
  	.tx_control_port = ieee80211_tx_control_port,
  	.get_txq_stats = ieee80211_get_txq_stats,
@@ -66,7 +66,7 @@
  #include <net/cfg80211.h>
  #include "sysfs.h"
  #include "core.h"
-@@ -24,18 +25,68 @@ static inline struct cfg80211_registered_device *dev_to_rdev(
+@@ -24,18 +25,68 @@ static inline struct cfg80211_registered
  	return container_of(dev, struct cfg80211_registered_device, wiphy.dev);
  }
  
@@ -79,6 +79,10 @@
 -	return sprintf(buf, fmt "\n", dev_to_rdev(dev)->member);	\
 -}									\
 -static DEVICE_ATTR_RO(name)
+-
+-SHOW_FMT(index, "%d", wiphy_idx);
+-SHOW_FMT(macaddress, "%pM", wiphy.perm_addr);
+-SHOW_FMT(address_mask, "%pM", wiphy.addr_mask);
 +{								\
 +	ssize_t ret;						\
 +	bool locked;						\
@@ -127,10 +131,7 @@
 +	if (ret)
 +		ether_addr_copy(wiphy->perm_addr, old_addr);
 +	rtnl_unlock();
- 
--SHOW_FMT(index, "%d", wiphy_idx);
--SHOW_FMT(macaddress, "%pM", wiphy.perm_addr);
--SHOW_FMT(address_mask, "%pM", wiphy.addr_mask);
++
 +	if (ret)
 +		return ret;
 +
@@ -143,7 +144,7 @@
  
  static ssize_t name_show(struct device *dev,
  			 struct device_attribute *attr,
-@@ -54,12 +105,16 @@ static ssize_t addresses_show(struct device *dev,
+@@ -54,12 +105,16 @@ static ssize_t addresses_show(struct dev
  	struct wiphy *wiphy = &dev_to_rdev(dev)->wiphy;
  	char *start = buf;
  	int i;
