@@ -201,3 +201,20 @@ Signed-off-by: LunaticUrey <lunaticurey@gmail.com>
 +}
 +EXPORT_SYMBOL_GPL(__page_frag_cache_drain);
 +#endif
+--- a/backport-include/linux/stddef.h
++++ b/backport-include/linux/stddef.h
+@@ -13,4 +13,14 @@
+ 	(offsetof(TYPE, MEMBER)	+ sizeof(((TYPE *)0)->MEMBER))
+ #endif
+ 
++#ifndef struct_group
++#define struct_group(NAME, MEMBERS...) \
++	__struct_group(/* no tag */, NAME, /* no attrs */, MEMBERS)
++#define __struct_group(TAG, NAME, ATTR, MEMBERS...) \
++	union { \
++		struct { MEMBERS } ATTR; \
++		struct TAG { MEMBERS } ATTR NAME; \
++	}
++#endif
++
+ #endif /* __BACKPORT_LINUX_STDDEF_H */
