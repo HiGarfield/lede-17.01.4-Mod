@@ -229,3 +229,41 @@ Signed-off-by: LunaticUrey <lunaticurey@gmail.com>
 +#endif
 +
  #endif /* __BACKPORT_LINUX_COMPILER_H */
+--- a/backport-include/linux/usb.h
++++ b/backport-include/linux/usb.h
+@@ -92,4 +92,35 @@ static inline int usb_translate_errors(i
+ }
+ #endif /* LINUX_VERSION_IS_LESS(3,2,0) */
+ 
++#if LINUX_VERSION_IS_LESS(4,12,0)
++static inline int usb_find_common_endpoints(struct usb_host_interface *alt,
++		struct usb_endpoint_descriptor **bulk_in,
++		struct usb_endpoint_descriptor **bulk_out,
++		struct usb_endpoint_descriptor **int_in,
++		struct usb_endpoint_descriptor **int_out)
++{
++	int i;
++
++	if (bulk_in) *bulk_in = NULL;
++	if (bulk_out) *bulk_out = NULL;
++	if (int_in) *int_in = NULL;
++	if (int_out) *int_out = NULL;
++	for (i = 0; i < alt->desc.bNumEndpoints; i++) {
++		struct usb_endpoint_descriptor *ep = &alt->endpoint[i].desc;
++		if (usb_endpoint_is_bulk_in(ep) && bulk_in)
++			*bulk_in = ep;
++		else if (usb_endpoint_is_bulk_out(ep) && bulk_out)
++			*bulk_out = ep;
++		else if (usb_endpoint_is_int_in(ep) && int_in)
++			*int_in = ep;
++		else if (usb_endpoint_is_int_out(ep) && int_out)
++			*int_out = ep;
++	}
++	if ((bulk_in && !*bulk_in) || (bulk_out && !*bulk_out) ||
++	    (int_in && !*int_in) || (int_out && !*int_out))
++		return -ENODEV;
++	return 0;
++}
++#endif /* LINUX_VERSION_IS_LESS(4,12,0) */
++
+ #endif /* __BACKPORT_USB_H */
