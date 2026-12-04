@@ -16,7 +16,7 @@ Signed-off-by: Mathias Kresin <dev@kresin.me>
 
 --- a/drivers/net/wireless/ath/ath10k/core.h
 +++ b/drivers/net/wireless/ath/ath10k/core.h
-@@ -1104,6 +1104,10 @@
+@@ -1104,6 +1104,10 @@ struct ath10k {
  		struct led_classdev cdev;
  		char label[48];
  		u32 gpio_state_pin;
@@ -40,7 +40,7 @@ Signed-off-by: Mathias Kresin <dev@kresin.me>
  };
 --- a/drivers/net/wireless/ath/ath10k/leds.c
 +++ b/drivers/net/wireless/ath/ath10k/leds.c
-@@ -46,6 +46,25 @@
+@@ -46,6 +46,25 @@ out:
  	return 0;
  }
  
@@ -66,7 +66,7 @@ Signed-off-by: Mathias Kresin <dev@kresin.me>
  int ath10k_leds_start(struct ath10k *ar)
  {
  	if (ar->hw_params.led_pin == 0)
-@@ -78,12 +97,18 @@
+@@ -78,12 +97,18 @@ int ath10k_leds_register(struct ath10k *
  	ar->leds.wifi_led.gpio = ar->hw_params.led_pin;
  	ar->leds.wifi_led.name = ar->leds.label;
  	ar->leds.wifi_led.default_state = LEDS_GPIO_DEFSTATE_KEEP;
@@ -87,7 +87,7 @@ Signed-off-by: Mathias Kresin <dev@kresin.me>
  
  	ret = led_classdev_register(wiphy_dev(ar->hw->wiphy), &ar->leds.cdev);
  	if (ret)
-@@ -98,6 +123,9 @@
+@@ -98,6 +123,9 @@ void ath10k_leds_unregister(struct ath10
  		/* leds not supported */
  		return;
  
