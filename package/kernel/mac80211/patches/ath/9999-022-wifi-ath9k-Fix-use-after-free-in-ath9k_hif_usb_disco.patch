@@ -145,7 +145,7 @@ Link: https://lore.kernel.org/r/20221205014308.1617597-1-linuxlovemin@yonsei.ac.
  		ath9k_deinit_device(htc_handle->drv_priv);
  		ath9k_stop_wmi(htc_handle->drv_priv);
 +		ath9k_hif_usb_dealloc_urbs((struct hif_device_usb *)htc_handle->hif_dev);
-+		ath9k_destroy_wmi(htc_handle->drv_priv);
++		ath9k_destoy_wmi(htc_handle->drv_priv);
  		ieee80211_free_hw(htc_handle->drv_priv->hw);
  	}
  }
