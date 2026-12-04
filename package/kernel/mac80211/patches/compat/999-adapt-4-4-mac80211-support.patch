@@ -267,3 +267,35 @@ Signed-off-by: LunaticUrey <lunaticurey@gmail.com>
 +#endif /* LINUX_VERSION_IS_LESS(4,12,0) */
 +
  #endif /* __BACKPORT_USB_H */
+--- /dev/null
++++ b/backport-include/linux/bcma/bcma.h
+@@ -0,0 +1,29 @@
++#ifndef __BACKPORT_LINUX_BCMA_H
++#define __BACKPORT_LINUX_BCMA_H
++#include_next <linux/bcma/bcma.h>
++
++#ifndef BCMA_CORE_GCI
++#define BCMA_CORE_GCI 0x840
++#endif
++
++#ifndef CONFIG_BCMA_BLOCKIO
++static inline void bcma_block_read(struct bcma_device *core, void *buffer,
++				   size_t count, u16 offset, u8 reg_width)
++{
++	u32 *buf = buffer;
++	size_t i;
++
++	for (i = 0; i < count / 4; i++)
++		buf[i] = bcma_read32(core, offset + i * 4);
++}
++static inline void bcma_block_write(struct bcma_device *core, const void *buffer,
++				    size_t count, u16 offset, u8 reg_width)
++{
++	const u32 *buf = buffer;
++	size_t i;
++
++	for (i = 0; i < count / 4; i++)
++		bcma_write32(core, offset + i * 4, buf[i]);
++}
++#endif
++#endif
