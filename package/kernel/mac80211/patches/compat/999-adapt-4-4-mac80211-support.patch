@@ -218,3 +218,14 @@ Signed-off-by: LunaticUrey <lunaticurey@gmail.com>
 +#endif
 +
  #endif /* __BACKPORT_LINUX_STDDEF_H */
+--- a/backport-include/linux/compiler.h
++++ b/backport-include/linux/compiler.h
+@@ -92,4 +92,8 @@ static __always_inline void __write_once
+ #define OPTIMIZER_HIDE_VAR(var) barrier()
+ #endif
+ 
++#ifndef data_race
++#define data_race(expr) READ_ONCE(expr)
++#endif
++
+ #endif /* __BACKPORT_LINUX_COMPILER_H */
