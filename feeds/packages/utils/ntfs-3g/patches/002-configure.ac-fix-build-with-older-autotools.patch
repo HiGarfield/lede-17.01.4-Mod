@@ -9,7 +9,7 @@ Subject: [PATCH] configure.ac: fix build with older autotools
 
 --- a/configure.ac
 +++ b/configure.ac
-@@ -557,13 +557,13 @@ esac
+@@ -722,13 +722,13 @@ esac
  # Checks for declarations
  AC_CHECK_DECL(
  	[optreset],
