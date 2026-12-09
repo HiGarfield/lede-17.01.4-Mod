@@ -49522,7 +49522,7 @@ Charles Lehner <celehner1@gmail.com>
 Source-Makefile: feeds/packages/utils/ntfs-3g/Makefile
 Package: ntfs-3g
 Submenu: Filesystem
-Version: 2026-12-02-ff38bd642136e0ed96bf9e6627245dd054c16703-1-fuseint
+Version: 2026-12-10-9de634732238da658b77faf9c8144db16e039e54-1-fuseint
 Depends: +libc +SSP_SUPPORT:libssp +USE_GLIBC:librt +USE_GLIBC:libpthread +kmod-fuse +PACKAGE_NTFS-3G_USE_LIBFUSE:libfuse +libpthread
 Conflicts: 
 Menu-Depends: 
@@ -49532,7 +49532,7 @@ Category: Utilities
 Repository: base
 Title: Stable Read/Write NTFS Driver
 Maintainer: Ted Hess <thess@kitschensync.net>
-Source: ntfs-3g-2026-12-02-ff38bd642136e0ed96bf9e6627245dd054c16703.tar.gz
+Source: ntfs-3g-2026-12-10-9de634732238da658b77faf9c8144db16e039e54.tar.gz
 License: GPL-2.0-only LGPL-2.1-or-later
 LicenseFiles: COPYING COPYING.LIB
 Type: ipkg
@@ -49568,7 +49568,7 @@ config PACKAGE_NTFS-3G_HAS_PROBE
 
 Package: ntfs-3g-low
 Submenu: Filesystem
-Version: 2026-12-02-ff38bd642136e0ed96bf9e6627245dd054c16703-1-fuseint
+Version: 2026-12-10-9de634732238da658b77faf9c8144db16e039e54-1-fuseint
 Depends: +libc +SSP_SUPPORT:libssp +USE_GLIBC:librt +USE_GLIBC:libpthread +ntfs-3g
 Conflicts: 
 Menu-Depends: 
@@ -49578,7 +49578,7 @@ Category: Utilities
 Repository: base
 Title: lowntfs-3g (alternative using the fuse low-level interface)
 Maintainer: Ted Hess <thess@kitschensync.net>
-Source: ntfs-3g-2026-12-02-ff38bd642136e0ed96bf9e6627245dd054c16703.tar.gz
+Source: ntfs-3g-2026-12-10-9de634732238da658b77faf9c8144db16e039e54.tar.gz
 License: GPL-2.0-only LGPL-2.1-or-later
 LicenseFiles: COPYING COPYING.LIB
 Type: ipkg
@@ -49596,7 +49596,7 @@ Ted Hess <thess@kitschensync.net>
 
 Package: ntfs-3g-utils
 Submenu: Filesystem
-Version: 2026-12-02-ff38bd642136e0ed96bf9e6627245dd054c16703-1-fuseint
+Version: 2026-12-10-9de634732238da658b77faf9c8144db16e039e54-1-fuseint
 Depends: +libc +SSP_SUPPORT:libssp +USE_GLIBC:librt +USE_GLIBC:libpthread +ntfs-3g +libgcrypt +libuuid
 Conflicts: 
 Menu-Depends: 
@@ -49606,7 +49606,7 @@ Category: Utilities
 Repository: base
 Title: ntfs-3g utilities
 Maintainer: Ted Hess <thess@kitschensync.net>
-Source: ntfs-3g-2026-12-02-ff38bd642136e0ed96bf9e6627245dd054c16703.tar.gz
+Source: ntfs-3g-2026-12-10-9de634732238da658b77faf9c8144db16e039e54.tar.gz
 License: GPL-2.0-only LGPL-2.1-or-later
 LicenseFiles: COPYING COPYING.LIB
 Type: ipkg
