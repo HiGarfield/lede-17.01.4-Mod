@@ -1,12 +1,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=transmission-web-jianxcao
-PKG_VERSION:=0.2.2
+PKG_VERSION:=0.2.3
 PKG_RELEASE:=1
 
 PKG_SOURCE:=transmission-web-v$(PKG_VERSION).zip
 PKG_SOURCE_URL:=https://github.com/jianxcao/transmission-web/releases/download/v$(PKG_VERSION)
-PKG_HASH:=f6f24f85f5009c7158b59d3f7ca8aeffab12fe80c1f1c2c51b5c5be376f49e8e
+PKG_HASH:=39d0ba2b3143e25173514db2b94c46911ef723dba11af2f9b908c7ad129d39bd
 
 UNPACK_CMD=unzip -q -d $(1)/transmission-web $(DL_DIR)/$(PKG_SOURCE)
 
