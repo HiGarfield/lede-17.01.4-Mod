@@ -106,6 +106,7 @@ devices=(
 	"ar71xx_generic_DEVICE_tl-wr1041n-v2"
 	"ar71xx_generic_DEVICE_tl-wr842n-v2"
 	"ar71xx_generic_DEVICE_tl-wr842n-v2-cn"
+	"ar71xx_generic_DEVICE_archer-a7-v5"
 )
 process_devices $devices "74kc"
 
