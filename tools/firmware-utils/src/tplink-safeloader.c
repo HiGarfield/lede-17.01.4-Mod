@@ -75,6 +75,7 @@ struct device_info {
 	const char *vendor;
 	const char *support_list;
 	char support_trail;
+	const char *soft_ver;
 	const struct flash_partition_entry partitions[MAX_PARTITIONS+1];
 	const char *first_sysupgrade_partition;
 	const char *last_sysupgrade_partition;
@@ -468,6 +469,51 @@ static struct device_info boards[] = {
 		.last_sysupgrade_partition = "file-system"
 	},
 
+	/** Firmware layout for the A7 v5 */
+	{
+		.id = "ARCHER-A7-V5",
+		.support_list =
+			"SupportList:\n"
+			"{product_name:Archer A7,product_ver:5.0.0,special_id:45550000}\n"
+			"{product_name:Archer A7,product_ver:5.0.0,special_id:55530000}\n"
+			"{product_name:Archer A7,product_ver:5.0.0,special_id:43410000}\n"
+			"{product_name:Archer A7,product_ver:5.0.0,special_id:4A500000}\n"
+			"{product_name:Archer A7,product_ver:5.0.0,special_id:54570000}\n"
+			"{product_name:Archer A7,product_ver:5.0.0,special_id:52550000}\n",
+		.support_trail = '\x00',
+		.soft_ver = "soft_ver:7.0.0\n",
+
+		/*
+		 * Use a bigger os-image partition than stock so the OpenWrt
+		 * kernel fits. The ar71xx kernel splits the firmware partition
+		 * from a fixed mtdparts command line, not from a DTS.
+		 */
+		.partitions = {
+			{"factory-boot", 0x00000, 0x20000},
+			{"fs-uboot", 0x20000, 0x20000},
+			{"os-image", 0x40000, 0x180000},
+			{"file-system", 0x1c0000, 0xd40000},
+			{"default-mac", 0xf40000, 0x00200},
+			{"pin", 0xf40200, 0x00200},
+			{"device-id", 0xf40400, 0x00100},
+			{"product-info", 0xf40500, 0x0fb00},
+			{"soft-version", 0xf50000, 0x00100},
+			{"extra-para", 0xf51000, 0x01000},
+			{"support-list", 0xf52000, 0x0a000},
+			{"profile", 0xf5c000, 0x04000},
+			{"default-config", 0xf60000, 0x10000},
+			{"user-config", 0xf70000, 0x40000},
+			{"certificate", 0xfb0000, 0x10000},
+			{"partition-table", 0xfc0000, 0x10000},
+			{"log", 0xfd0000, 0x20000},
+			{"radio", 0xff0000, 0x10000},
+			{NULL, 0, 0}
+		},
+
+		.first_sysupgrade_partition = "os-image",
+		.last_sysupgrade_partition = "file-system"
+	},
+
 	{}
 };
 
@@ -500,6 +546,14 @@ static struct image_partition_entry alloc_image_partition(const char *name, size
 /** Frees an image partition */
 static void free_image_partition(struct image_partition_entry entry) {
 	free(entry.data);
+}
+
+/** Creates an image partition from a fixed byte sequence */
+static struct image_partition_entry put_data(const char *name,
+		const void *data, size_t len) {
+	struct image_partition_entry entry = alloc_image_partition(name, len);
+	memcpy(entry.data, data, len);
+	return entry;
 }
 
 /** Generates the partition-table partition */
@@ -539,7 +593,22 @@ static inline uint8_t bcd(uint8_t v) {
 
 
 /** Generates the soft-version partition */
-static struct image_partition_entry make_soft_version(uint32_t rev) {
+static struct image_partition_entry make_soft_version(const struct device_info *info, uint32_t rev) {
+	/** If a string is provided, use it instead of the structured data,
+	 * including the null-termination. Vendor firmware newer than v1.1.x
+	 * requires such a string with a high enough version to accept an image. */
+	if (info->soft_ver) {
+		size_t len = strlen(info->soft_ver) + 1;
+		struct image_partition_entry entry = alloc_image_partition("soft-version", len + 9);
+
+		put32(entry.data, len);
+		memset(entry.data+4, 0, 4);
+		memcpy(entry.data+8, info->soft_ver, len);
+		entry.data[len+8] = 0;
+
+		return entry;
+	}
+
 	struct image_partition_entry entry = alloc_image_partition("soft-version", sizeof(struct soft_version));
 	struct soft_version *s = (struct soft_version *)entry.data;
 
@@ -796,13 +865,19 @@ static void build_image(const char *output,
 		bool add_jffs2_eof,
 		bool sysupgrade,
 		const struct device_info *info) {
-	struct image_partition_entry parts[6] = {};
+	struct image_partition_entry parts[7] = {};
 
 	parts[0] = make_partition_table(info->partitions);
-	parts[1] = make_soft_version(rev);
+	parts[1] = make_soft_version(info, rev);
 	parts[2] = make_support_list(info);
 	parts[3] = read_file("os-image", kernel_image, false);
 	parts[4] = read_file("file-system", rootfs_image, add_jffs2_eof);
+
+	if (strcasecmp(info->id, "ARCHER-A7-V5") == 0) {
+		const char mdat[11] = {0x01, 0x00, 0x00, 0x02, 0x00, 0x00,
+				       0xca, 0x00, 0x01, 0x00, 0x00};
+		parts[5] = put_data("extra-para", mdat, 11);
+	}
 
 	size_t len;
 	void *image;

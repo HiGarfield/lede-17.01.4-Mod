@@ -355,6 +355,7 @@ get_status_led() {
 	csac)
 		status_led="csac:green:system"
 		;;
+	archer-a7-v5|\
 	archer-c5|\
 	archer-c7|\
 	tl-wdr4900-v2|\

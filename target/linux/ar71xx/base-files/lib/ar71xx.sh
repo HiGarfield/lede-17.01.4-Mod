@@ -484,6 +484,9 @@ ar71xx_board_detect() {
 	*AP90Q)
 		name="ap90q"
 		;;
+	*"Archer A7 v5")
+		name="archer-a7-v5"
+		;;
 	*"Archer C5")
 		name="archer-c5"
 		;;

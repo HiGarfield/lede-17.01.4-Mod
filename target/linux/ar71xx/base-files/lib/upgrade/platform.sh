@@ -208,6 +208,11 @@ platform_check_image() {
 	[ "$#" -gt 1 ] && return 1
 
 	case "$board" in
+	archer-a7-v5)
+		# tplink-safeloader sysupgrade images have no legacy TP-Link
+		# header; accept them like upstream ath79 does.
+		return 0
+		;;
 	airgatewaypro|\
 	airgateway|\
 	airrouter|\

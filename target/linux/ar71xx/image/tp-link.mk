@@ -252,6 +252,23 @@ $(Device/tplink-4mlzma)
 endef
 TARGET_DEVICES += tl-wdr3320-v2
 
+define Device/archer-a7-v5
+    $(Device/tplink)
+    DEVICE_TITLE := TP-LINK Archer A7 v5
+    DEVICE_PACKAGES := kmod-usb-core kmod-usb2 kmod-usb-ledtrig-usbport kmod-ath10k ath10k-firmware-qca988x
+    BOARDNAME := ARCHER-A7-V5
+    DEVICE_PROFILE := ARCHERA7V5
+    TPLINK_BOARD_NAME := ARCHER-A7-V5
+    SUPPORTED_DEVICES += archer-a7-v5
+    MTDPARTS := spi0.0:128k(factory-boot)ro,128k(fs-uboot)ro,1536k(os-image),13568k(file-system),128k@0xf40000(info)ro,320k(config)ro,64k(certificate)ro,64k(partition-table)ro,128k(log)ro,64k(art)ro,15104k@0x40000(firmware)
+    IMAGE_SIZE := 15104k
+    KERNEL := kernel-bin | patch-cmdline | lzma | uImage lzma
+    KERNEL_INITRAMFS := kernel-bin | patch-cmdline | lzma | uImage lzma
+    IMAGES := sysupgrade.bin factory.bin
+    IMAGE/sysupgrade.bin := append-rootfs | tplink-safeloader sysupgrade | append-metadata | check-size $$$$(IMAGE_SIZE)
+    IMAGE/factory.bin := append-rootfs | tplink-safeloader factory
+endef
+
 define Device/archer-c5-v1
     $(Device/tplink-16mlzma)
     DEVICE_TITLE := TP-LINK Archer C5
@@ -298,7 +315,7 @@ define Device/tl-wdr7500-v3
     DEVICE_PROFILE := ARCHERC7
     TPLINK_HWID := 0x75000003
 endef
-TARGET_DEVICES += archer-c5-v1 archer-c7-v1 archer-c7-v2 archer-c7-v2-il tl-wdr7500-v3
+TARGET_DEVICES += archer-a7-v5 archer-c5-v1 archer-c7-v1 archer-c7-v2 archer-c7-v2-il tl-wdr7500-v3
 
 define Device/tl-mr10u-v1
     $(Device/tplink-4mlzma)

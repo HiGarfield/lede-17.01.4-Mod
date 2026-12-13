@@ -415,6 +415,7 @@ ar71xx_setup_interfaces()
 		ucidef_set_interface_wan "eth0"
 		ucidef_set_interface_raw "wlan" "wlan0" "dhcp"
 		;;
+	archer-a7-v5|\
 	tl-wdr4300|\
 	tl-wr941n-v7|\
 	tl-wr1041n-v2)
@@ -507,6 +508,10 @@ ar71xx_setup_macs()
 	local wan_mac=""
 
 	case $board in
+	archer-a7-v5)
+		lan_mac=$(mtd_get_mac_binary info 8)
+		wan_mac=$(macaddr_add "$lan_mac" 1)
+		;;
 	dgl-5500-a1|\
 	dir-825-c1)
 		wan_mac=$(mtd_get_mac_ascii nvram "wan_mac")
