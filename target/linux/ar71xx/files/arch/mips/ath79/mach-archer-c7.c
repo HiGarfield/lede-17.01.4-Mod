@@ -212,13 +212,17 @@ static void __init common_setup(bool pcie_slot)
 	ath79_register_leds_gpio(-1, ARRAY_SIZE(archer_c7_leds_gpio),
 				 archer_c7_leds_gpio);
 
-	ath79_init_mac(tmpmac, mac, -1);
+	if (pcie_slot) {
+		ath79_init_mac(tmpmac, mac, 0);
+	} else {
+		ath79_init_mac(tmpmac, mac, -1);
+	}
 	ath79_register_wmac(art + ARCHER_C7_WMAC_CALDATA_OFFSET, tmpmac);
 
 	if (pcie_slot) {
 		ath79_register_pci();
 	} else {
-		ath79_init_mac(tmpmac, mac, -1);
+		ath79_init_mac(tmpmac, mac, -2);
 		ap9x_pci_setup_wmac_led_pin(0, 0);
 		ap91_pci_init(art + ARCHER_C7_PCIE_CALDATA_OFFSET, tmpmac);
 	}
