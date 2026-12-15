@@ -547,9 +547,11 @@ ramips_setup_macs()
 		lan_mac=$(cat /sys/class/net/eth0/address)
 		lan_mac=$(macaddr_add "$lan_mac" -2)
 		;;
-	newifi-d1)
-		lan_mac=$(cat /sys/class/net/eth0/address)
-		lan_mac=$(macaddr_add "$lan_mac" 2)
+	newifi-d1|\
+	newifi-d2|\
+	pbr-m1|\
+	wr1200js)
+		wan_mac=$(mtd_get_mac_binary factory 0xe006)
 		;;
 	omega2|\
 	omega2p)
