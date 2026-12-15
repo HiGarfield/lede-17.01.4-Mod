@@ -46,7 +46,9 @@ migrate_leds()
 board=$(ar71xx_board_name)
 
 case "$board" in
-archer-c7)
+archer-c5|\
+archer-c7|\
+tl-wdr4900-v2)
 	migrate_leds ":blue:=:green:"
 	;;
 dhp-1565-a1|\
