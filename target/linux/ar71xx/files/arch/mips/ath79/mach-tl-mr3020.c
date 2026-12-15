@@ -27,7 +27,7 @@
 #define TL_MR3020_GPIO_LED_LAN		17
 #define TL_MR3020_GPIO_LED_WPS		26
 
-#define TL_MR3020_GPIO_BTN_WPS		11
+#define TL_MR3020_GPIO_BTN_RESET	11
 #define TL_MR3020_GPIO_BTN_SW1		18
 #define TL_MR3020_GPIO_BTN_SW2		20
 
@@ -70,11 +70,11 @@ static struct gpio_led tl_mr3020_leds_gpio[] __initdata = {
 
 static struct gpio_keys_button tl_mr3020_gpio_keys[] __initdata = {
 	{
-		.desc		= "wps",
+		.desc		= "reset",
 		.type		= EV_KEY,
-		.code		= KEY_WPS_BUTTON,
+		.code		= KEY_RESTART,
 		.debounce_interval = TL_MR3020_KEYS_DEBOUNCE_INTERVAL,
-		.gpio		= TL_MR3020_GPIO_BTN_WPS,
+		.gpio		= TL_MR3020_GPIO_BTN_RESET,
 		.active_low	= 0,
 	},
 	{
