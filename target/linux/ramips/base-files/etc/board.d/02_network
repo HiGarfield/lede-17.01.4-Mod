@@ -538,8 +538,7 @@ ramips_setup_macs()
 		wan_mac=$(macaddr_add "$lan_mac" 1)
 		;;
 	miwifi-mini)
-		wan_mac=$(cat /sys/class/net/eth0/address)
-		lan_mac=$(macaddr_setbit_la "$wan_mac")
+		# Both LAN and WAN use the factory 0x28 MAC from eth0
 		;;
 	m3|\
 	m4|\
