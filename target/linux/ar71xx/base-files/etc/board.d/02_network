@@ -535,8 +535,9 @@ ar71xx_setup_macs()
 		wan_mac=$(mtd_get_mac_ascii devdata "wanmac")
 		;;
 	k2t)
-		lan_mac=$(cat /sys/class/net/eth0/address)
-		wan_mac=$(macaddr_add "$lan_mac" 1)
+		. /lib/functions/k2t.sh
+		lan_mac=$(k2t_get_mac "lan_mac")
+		wan_mac=$(k2t_get_mac "wan_mac")
 		;;
 	esac
 

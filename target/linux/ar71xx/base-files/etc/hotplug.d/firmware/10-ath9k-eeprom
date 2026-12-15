@@ -69,8 +69,9 @@ case "$FIRMWARE" in
 		ath9k_patch_firmware_mac $(macaddr_add $(mtd_get_mac_binary_ubi board-config 102) +1)
 		;;
 	k2t)
+		. /lib/functions/k2t.sh
 		ath9k_eeprom_extract "art" 4096 2048
-		ath9k_patch_firmware_mac $(macaddr_add $(cat /sys/class/net/eth0/address) +3)
+		ath9k_patch_firmware_mac $(k2t_get_mac "lan_mac")
 		;;
 	r6100 | \
 	wndr3700v4 | \

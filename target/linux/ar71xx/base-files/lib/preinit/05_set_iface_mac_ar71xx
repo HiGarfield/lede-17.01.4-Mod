@@ -35,7 +35,8 @@ preinit_set_mac_address() {
 			fetch_mac_from_mtd nvram sys_lan_mac sys_wan_mac
 			;;
 		k2t)
-			mac_wan=$(head -c400 $(find_mtd_chardev config) | grep -o wan_mac.* | cut -d\" -f3)
+			. /lib/functions/k2t.sh
+			mac_wan=$(k2t_get_mac "wan_mac")
 			[ -n "$mac_wan" ] && ifconfig eth0 hw ether "$mac_wan"
 			;;
 		mr18)
