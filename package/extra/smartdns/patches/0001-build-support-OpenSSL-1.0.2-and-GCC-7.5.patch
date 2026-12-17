@@ -207,7 +207,7 @@ Verified against OpenSSL 1.0.2u/1.1.1w/3.0.13 and gcc-11..16 + clang-17/18.
  #include <pthread.h>
  #include <string.h>
  #include <sys/epoll.h>
-@@ -511,14 +510,10 @@ int _dns_server_socket_tls(struct dns_bi
+@@ -551,14 +550,10 @@ int _dns_server_socket_tls(struct dns_bi
  
  	setsockopt(fd, SOL_TCP, TCP_FASTOPEN, &on, sizeof(on));
  
@@ -364,7 +364,7 @@ Verified against OpenSSL 1.0.2u/1.1.1w/3.0.13 and gcc-11..16 + clang-17/18.
  #include <signal.h>
  #include <stdio.h>
  #include <stdlib.h>
-@@ -492,19 +491,20 @@ int smartdns_get_cert(char *key, char *c
+@@ -489,19 +488,20 @@ int smartdns_get_cert(char *key, char *c
  
  static int _smartdns_init_ssl(void)
  {
