@@ -3899,7 +3899,7 @@ zero data errors, zero crashes and bounded memory growth.
 +		_rpmalloc_unmap(span, mapped_size, align_offset, mapped_size);
 +		++num_pages;
 +		if (num_pages > limit_pages) {
-+			errno = EINVAL;
++			errno = ENOMEM;
 +			return 0;
 +		}
 +		goto retry;
@@ -4710,7 +4710,7 @@ zero data errors, zero crashes and bounded memory growth.
 +rpmalloc(size_t size) {
 +#if ENABLE_VALIDATE_ARGS
 +	if (size >= MAX_ALLOC_SIZE) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#endif
@@ -4735,13 +4735,13 @@ zero data errors, zero crashes and bounded memory growth.
 +#if PLATFORM_WINDOWS
 +	int err = SizeTMult(num, size, &total);
 +	if ((err != S_OK) || (total >= MAX_ALLOC_SIZE)) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#else
 +	int err = __builtin_mul_overflow(num, size, &total);
 +	if (err || (total >= MAX_ALLOC_SIZE)) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#endif
@@ -4760,8 +4760,8 @@ zero data errors, zero crashes and bounded memory growth.
 +rprealloc(void* ptr, size_t size) {
 +#if ENABLE_VALIDATE_ARGS
 +	if (size >= MAX_ALLOC_SIZE) {
-+		errno = EINVAL;
-+		return ptr;
++		errno = ENOMEM;
++		return 0;
 +	}
 +#endif
 +	heap_t* heap = get_thread_heap();
@@ -4783,7 +4783,7 @@ zero data errors, zero crashes and bounded memory growth.
 +		return 0;
 +	}
 +	if (size + alignment < size) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#endif
@@ -4806,13 +4806,13 @@ zero data errors, zero crashes and bounded memory growth.
 +#if PLATFORM_WINDOWS
 +	int err = SizeTMult(num, size, &total);
 +	if ((err != S_OK) || (total >= MAX_ALLOC_SIZE)) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#else
 +	int err = __builtin_mul_overflow(num, size, &total);
 +	if (err || (total >= MAX_ALLOC_SIZE)) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#endif
@@ -4832,10 +4832,10 @@ zero data errors, zero crashes and bounded memory growth.
 +
 +extern inline int
 +rpposix_memalign(void **memptr, size_t alignment, size_t size) {
-+	if (memptr)
-+		*memptr = rpaligned_alloc(alignment, size);
-+	else
++	if (!memptr || alignment < sizeof(void *) ||
++	    (alignment & -alignment) != alignment)
 +		return EINVAL;
++	*memptr = rpaligned_alloc(alignment, size);
 +	return *memptr ? 0 : ENOMEM;
 +}
 +
@@ -5082,7 +5082,7 @@ zero data errors, zero crashes and bounded memory growth.
 +rpmalloc_heap_alloc(rpmalloc_heap_t* heap, size_t size) {
 +#if ENABLE_VALIDATE_ARGS
 +	if (size >= MAX_ALLOC_SIZE) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#endif
@@ -5093,7 +5093,7 @@ zero data errors, zero crashes and bounded memory growth.
 +rpmalloc_heap_aligned_alloc(rpmalloc_heap_t* heap, size_t alignment, size_t size) {
 +#if ENABLE_VALIDATE_ARGS
 +	if (size >= MAX_ALLOC_SIZE) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#endif
@@ -5112,13 +5112,13 @@ zero data errors, zero crashes and bounded memory growth.
 +#if PLATFORM_WINDOWS
 +	int err = SizeTMult(num, size, &total);
 +	if ((err != S_OK) || (total >= MAX_ALLOC_SIZE)) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#else
 +	int err = __builtin_mul_overflow(num, size, &total);
 +	if (err || (total >= MAX_ALLOC_SIZE)) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#endif
@@ -5135,8 +5135,8 @@ zero data errors, zero crashes and bounded memory growth.
 +rpmalloc_heap_realloc(rpmalloc_heap_t* heap, void* ptr, size_t size, unsigned int flags) {
 +#if ENABLE_VALIDATE_ARGS
 +	if (size >= MAX_ALLOC_SIZE) {
-+		errno = EINVAL;
-+		return ptr;
++		errno = ENOMEM;
++		return 0;
 +	}
 +#endif
 +	return _rpmalloc_reallocate(heap, ptr, size, 0, flags);
@@ -5154,7 +5154,7 @@ zero data errors, zero crashes and bounded memory growth.
 +		return 0;
 +	}
 +	if (size + alignment < size) {
-+		errno = EINVAL;
++		errno = ENOMEM;
 +		return 0;
 +	}
 +#endif
