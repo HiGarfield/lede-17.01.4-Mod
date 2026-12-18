@@ -30,10 +30,11 @@ changes marked "musl port":
    dereference garbage. The TSD destructor receives the heap pointer
    explicitly because musl clears the TSD slot before invoking it.
  - atfork prepare quiesces all rpmalloc spin locks and waits for
-   initialization; parent/child release them. Per-span deferred-free
-   locks are bounded (bail out instead of spinning forever) and the
-   child drops possibly half-written deferred lists. A constructor
-   completes the bootstrap before main() to avoid a fork/init race.
+   initialization; parent/child release them. The child drops possibly
+   half-written deferred lists and bounds stale per-span deferred-free
+   locks so it cannot spin forever, while normal execution spins until
+   the owner releases the lock. A constructor completes the bootstrap
+   before main() to avoid a fork/init race.
  - __malloc_donate() is a no-op: rpmalloc can only manage 64KiB-aligned
    spans it mapped itself, and this keeps ldso startup (before a thread
    pointer exists) from touching allocator state.
@@ -60,6 +61,21 @@ Robustness hardening (aviation-grade verification):
    (rpmalloc/rpcalloc/rprealloc/rpaligned_alloc/rpaligned_realloc) fails
    cleanly with ENOMEM instead of dereferencing a NULL heap.
 
+Audit fixes:
+
+ - Validate alignment and the allocation size ceiling before the small
+   alignment fast path in _rpmalloc_aligned_allocate(), so invalid
+   alignments are rejected and aligned_alloc()/memalign()/posix_memalign()
+   cannot wrap and return a truncated block for huge sizes.
+ - Use __builtin_mul_overflow() for the size_t overflow checks so 32-bit
+   musl builds compile and the checked result type matches size_t.
+ - Normalize calloc() size-ceiling failures to errno=ENOMEM before calling
+   rpcalloc().
+ - Account global-cache overflow and retained master spans in the global
+   cached-span byte budget, and reset the counter on initialization.
+ - Only bound the per-span deferred-free lock spin after fork(); normal
+   contention must not drop frees or clear a live owner's lock.
+
 Verification: static and dynamic linking, full malloc API boundary and
 illegal inputs, full-payload data integrity, concurrent first-allocation
 races up to 64 threads, thread scaling to 64 threads, N:N cross-thread
@@ -77,11 +93,11 @@ zero data errors, zero crashes and bounded memory growth.
  src/malloc/malloc_usable_size.c |    9 -
  src/malloc/memalign.c           |   54 -
  src/malloc/posix_memalign.c     |   12 -
- src/malloc/rpmalloc.c           | 3723 ++++++++++++++++++++++++++++
+ src/malloc/rpmalloc.c           | 3737 ++++++++++++++++++++++++++++
  src/malloc/rpmalloc.h           |  365 ++
  src/malloc/rpmalloc_config.h    |   67 +
  src/malloc/stdatomic.h          |   44 +
- 13 files changed, 4431 insertions(+), 798 deletions(-)
+ 13 files changed, 4445 insertions(+), 798 deletions(-)
  delete mode 100644 src/malloc/aligned_alloc.c
  delete mode 100644 src/malloc/expand_heap.c
  delete mode 100644 src/malloc/lite_malloc.c
@@ -1182,7 +1198,7 @@ zero data errors, zero crashes and bounded memory growth.
 -}
 --- /dev/null
 +++ b/src/malloc/rpmalloc.c
-@@ -0,0 +1,3723 @@
+@@ -0,0 +1,3737 @@
 +/* rpmalloc.c  -  Memory allocator  -  Public Domain  -  2016-2020 Mattias Jansson
 + *
 + * This library provides a cross-platform lock free thread caching malloc implementation in C11.
@@ -1812,6 +1828,8 @@ zero data errors, zero crashes and bounded memory growth.
 +static int _rpmalloc_initialized;
 +//! Main thread ID
 +static uintptr_t _rpmalloc_main_thread_id;
++//! Set in a fork child so stale per-span deferred-free locks can be broken
++static volatile int _rpmalloc_fork_child_locks;
 +//! Configuration
 +static rpmalloc_config_t _memory_config;
 +//! Memory page size
@@ -2016,7 +2034,18 @@ zero data errors, zero crashes and bounded memory growth.
 + */
 +static inline void*
 +_rpmalloc_deferred_lock(span_t* span) {
-+	for (unsigned i = 0; i < 64; ++i) {
++	/* musl port: in normal execution a holder always makes progress; only a
++	 * fork child can inherit a lock whose owner vanished.  Spin without a
++	 * bound normally so contention never drops frees, and use a bounded wait
++	 * only after fork to break genuinely stranded locks. */
++	if (!_rpmalloc_fork_child_locks) {
++		void* v;
++		do {
++			v = atomic_exchange_ptr_acquire(&span->free_list_deferred, INVALID_POINTER);
++		} while (v == INVALID_POINTER);
++		return v;
++	}
++	for (unsigned i = 0; i < 4096; ++i) {
 +		void* v = atomic_exchange_ptr_acquire(&span->free_list_deferred, INVALID_POINTER);
 +		if (v != INVALID_POINTER)
 +			return v;
@@ -4270,6 +4299,7 @@ zero data errors, zero crashes and bounded memory growth.
 +__rpmalloc_fork_child(void) {
 +	/* Only the forking thread survives; it is safe (and necessary) to
 +	 * simply drop every lock that other, now gone, threads might hold. */
++	_rpmalloc_fork_child_locks = 1;
 +	__rpmalloc_fork_parent();
 +	_rpmalloc_fork_child_repair();
 +	/* Belt and braces: the once-control is done in the parent, so this is
