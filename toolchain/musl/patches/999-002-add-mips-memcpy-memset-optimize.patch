@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/src/string/mips/memcpy.S
-@@ -0,0 +1,874 @@
+@@ -0,0 +1,873 @@
 +/* Copyright (C) 2012-2015 Free Software Foundation, Inc.
 +   This file is part of the GNU C Library.
 +
@@ -36,7 +36,6 @@
 +# define PREFETCH_LOAD_HINT PREFETCH_HINT_LOAD_STREAMED
 +# define PREFETCH_STORE_HINT PREFETCH_HINT_PREPAREFORSTORE
 +#else
-+# define USE_PREFETCH
 +# include <sys/fpregdef.h>
 +# include <sys/regdef.h>
 +# include <sys/asm.h>
@@ -44,7 +43,7 @@
 +
 +#if (_MIPS_ISA == _MIPS_ISA_MIPS4) || (_MIPS_ISA == _MIPS_ISA_MIPS5) || \
 +    (_MIPS_ISA == _MIPS_ISA_MIPS32) || (_MIPS_ISA == _MIPS_ISA_MIPS64)
-+# ifdef __UCLIBC_USE_MIPS_PREFETCH__
++# ifndef DISABLE_PREFETCH
 +#  define USE_PREFETCH
 +# endif
 +#endif
@@ -877,7 +876,7 @@
 +#endif
 --- /dev/null
 +++ b/src/string/mips/memset.S
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,432 @@
 +/* Copyright (C) 2013-2015 Free Software Foundation, Inc.
 +   This file is part of the GNU C Library.
 +
@@ -909,7 +908,6 @@
 +# include "machine/regdef.h"
 +# define PREFETCH_STORE_HINT PREFETCH_HINT_PREPAREFORSTORE
 +#else
-+#  define USE_PREFETCH
 +# include <sys/fpregdef.h>
 +# include <sys/regdef.h>
 +# include <sys/asm.h>
@@ -919,7 +917,7 @@
 +   prefetching.  */
 +
 +#if (__mips == 4) || (__mips == 5) || (__mips == 32) || (__mips == 64)
-+# ifdef __UCLIBC_USE_MIPS_PREFETCH__
++# ifndef DISABLE_PREFETCH
 +#  define USE_PREFETCH
 +# endif
 +#endif
