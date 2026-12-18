@@ -160,7 +160,7 @@ zero data errors, zero crashes and bounded memory growth.
  #endif
 --- a/src/internal/pthread_impl.h
 +++ b/src/internal/pthread_impl.h
-@@ -48,6 +48,8 @@
+@@ -48,6 +48,8 @@ struct pthread {
  	volatile int killlock[1];
  	char *dlerror_buf;
  	void *stdio_locks;
@@ -169,7 +169,7 @@ zero data errors, zero crashes and bounded memory growth.
  
  	/* Part 3 -- the positions of these fields relative to
  	 * the end of the structure is external and internal ABI. */
-@@ -141,6 +143,14 @@
+@@ -141,6 +143,14 @@ hidden int __pthread_key_delete_impl(pth
  
  extern hidden volatile size_t __pthread_tsd_size;
  extern hidden void *__pthread_tsd_main[];
@@ -1231,7 +1231,7 @@ zero data errors, zero crashes and bounded memory growth.
 -	*res = mem;
 -	return 0;
 -}
---- a/src/malloc/rpmalloc.c
+--- /dev/null
 +++ b/src/malloc/rpmalloc.c
 @@ -0,0 +1,4027 @@
 +/* rpmalloc.c  -  Memory allocator  -  Public Domain  -  2016-2020 Mattias Jansson
@@ -5261,7 +5261,7 @@ zero data errors, zero crashes and bounded memory growth.
 +#include "malloc.c"
 +
 +#endif
---- a/src/malloc/rpmalloc_config.h
+--- /dev/null
 +++ b/src/malloc/rpmalloc_config.h
 @@ -0,0 +1,73 @@
 +/*
@@ -5337,7 +5337,7 @@ zero data errors, zero crashes and bounded memory growth.
 +void __rpmalloc_fork_child(void);
 +
 +#endif
---- a/src/malloc/rpmalloc.h
+--- /dev/null
 +++ b/src/malloc/rpmalloc.h
 @@ -0,0 +1,365 @@
 +/* rpmalloc.h  -  Memory allocator  -  Public Domain  -  2016 Mattias Jansson
@@ -5705,7 +5705,7 @@ zero data errors, zero crashes and bounded memory growth.
 +#ifdef __cplusplus
 +}
 +#endif
---- a/src/malloc/stdatomic.h
+--- /dev/null
 +++ b/src/malloc/stdatomic.h
 @@ -0,0 +1,44 @@
 +/*
@@ -5754,7 +5754,7 @@ zero data errors, zero crashes and bounded memory growth.
 +#endif
 --- a/src/thread/pthread_create.c
 +++ b/src/thread/pthread_create.c
-@@ -68,6 +68,7 @@
+@@ -68,6 +68,7 @@ _Noreturn void __pthread_exit(void *resu
  	}
  
  	__pthread_tsd_run_dtors();
