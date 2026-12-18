@@ -47,8 +47,6 @@ Correctness:
  src/string/strncasecmp.c | 39 +++++++++++++++++++++++++++++++++++----
  1 file changed, 35 insertions(+), 4 deletions(-)
 
-diff --git a/src/string/strncasecmp.c b/src/string/strncasecmp.c
-index e0ef93c..47b2433 100644
 --- a/src/string/strncasecmp.c
 +++ b/src/string/strncasecmp.c
 @@ -1,12 +1,43 @@
@@ -99,6 +97,3 @@ index e0ef93c..47b2433 100644
  }
  
  int __strncasecmp_l(const char *l, const char *r, size_t n, locale_t loc)
--- 
-2.43.0
-

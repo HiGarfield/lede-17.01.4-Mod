@@ -35,8 +35,6 @@ Correctness:
  src/string/memcmp.c | 41 +++++++++++++++++++++++++++++++++++++++--
  1 file changed, 39 insertions(+), 2 deletions(-)
 
-diff --git a/src/string/memcmp.c b/src/string/memcmp.c
-index bdbce9f..52f8f35 100644
 --- a/src/string/memcmp.c
 +++ b/src/string/memcmp.c
 @@ -1,8 +1,45 @@
@@ -87,6 +85,3 @@ index bdbce9f..52f8f35 100644
 -	return n ? *l-*r : 0;
 +	return n ? (int)*l - (int)*r : 0;
  }
--- 
-2.43.0
-

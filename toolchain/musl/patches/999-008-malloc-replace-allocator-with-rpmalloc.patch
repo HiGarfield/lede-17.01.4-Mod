@@ -93,8 +93,6 @@ zero data errors, zero crashes and bounded memory growth.
  create mode 100644 src/malloc/rpmalloc_config.h
  create mode 100644 src/malloc/stdatomic.h
 
-diff --git a/src/internal/malloc_impl.h b/src/internal/malloc_impl.h
-index 59785a7..8a1db15 100644
 --- a/src/internal/malloc_impl.h
 +++ b/src/internal/malloc_impl.h
 @@ -1,46 +1,10 @@
@@ -144,12 +142,12 @@ index 59785a7..8a1db15 100644
  hidden extern int __malloc_replaced;
  
  #endif
-diff --git a/src/malloc/DESIGN b/src/malloc/DESIGN
-index 58b0523..64d1a01 100644
 --- a/src/malloc/DESIGN
 +++ b/src/malloc/DESIGN
 @@ -1,22 +1,51 @@
--
++musl 1.1.24 malloc backend: rpmalloc 1.4.4
++==========================================
+ 
 -
 -In principle, this memory allocator is roughly equivalent to Doug
 -Lea's dlmalloc with fine-grained locking.
@@ -171,9 +169,6 @@ index 58b0523..64d1a01 100644
 -
 -
 -
-+musl 1.1.24 malloc backend: rpmalloc 1.4.4
-+==========================================
-+
 +The original musl 1.1.24 allocator (dlmalloc-style, binned free lists with
 +fine grained bin locks) is replaced by rpmalloc 1.4.4, a lock-free thread
 +caching allocator.  The fast path is a per-thread heap (TLS) plus a per-span
@@ -222,9 +217,6 @@ index 58b0523..64d1a01 100644
 +    touching the allocator before a thread pointer exists during ldso startup.
 +  * pthread_once + a pthread_key destructor drives init and thread-exit
 +    reclamation; pthread_atfork wires up the fork handlers.
-diff --git a/src/malloc/aligned_alloc.c b/src/malloc/aligned_alloc.c
-deleted file mode 100644
-index b6143f3..0000000
 --- a/src/malloc/aligned_alloc.c
 +++ /dev/null
 @@ -1,7 +0,0 @@
@@ -235,9 +227,6 @@ index b6143f3..0000000
 -{
 -	return __memalign(align, len);
 -}
-diff --git a/src/malloc/expand_heap.c b/src/malloc/expand_heap.c
-deleted file mode 100644
-index e6a3d7a..0000000
 --- a/src/malloc/expand_heap.c
 +++ /dev/null
 @@ -1,71 +0,0 @@
@@ -312,9 +301,6 @@ index e6a3d7a..0000000
 -	mmap_step++;
 -	return area;
 -}
-diff --git a/src/malloc/lite_malloc.c b/src/malloc/lite_malloc.c
-deleted file mode 100644
-index 050d84f..0000000
 --- a/src/malloc/lite_malloc.c
 +++ /dev/null
 @@ -1,59 +0,0 @@
@@ -377,8 +363,6 @@ index 050d84f..0000000
 -}
 -
 -weak_alias(__simple_calloc, calloc);
-diff --git a/src/malloc/malloc.c b/src/malloc/malloc.c
-index 9698259..0e06908 100644
 --- a/src/malloc/malloc.c
 +++ b/src/malloc/malloc.c
 @@ -1,351 +1,127 @@
@@ -425,23 +409,38 @@ index 9698259..0e06908 100644
  int __malloc_replaced;
  
 -/* Synchronization tools */
--
++/* Declared in rpmalloc.c; the upstream public header omits it. */
++extern void rpmalloc_set_main_thread(void);
+ 
 -static inline void lock(volatile int *lk)
 -{
 -	if (libc.threads_minus_1)
 -		while(a_swap(lk, 1)) __wait(lk, lk+1, 1, 1);
 -}
--
++static pthread_once_t rp_init_once = PTHREAD_ONCE_INIT;
++static pthread_key_t rp_heap_key;
++static volatile int rp_heap_key_ready;
+ 
 -static inline void unlock(volatile int *lk)
--{
++/*
++ * musl port: the thread heap pointer is kept in pthread TSD rather than a
++ * TLS variable.  libc.so must not have a TLS block of its own (see the comment
++ * in rpmalloc.c): the dynamic linker calls malloc before TLS relocations for
++ * the loader itself are applied.  pthread TSD is available as soon as the
++ * early thread pointer is set up in __dls2b.
++ */
++void *__rpmalloc_get_thread_heap(void)
+ {
 -	if (lk[0]) {
 -		a_store(lk, 0);
 -		if (lk[1]) __wake(lk, 1, 1);
 -	}
--}
--
++	return rp_heap_key_ready ? pthread_getspecific(rp_heap_key) : 0;
+ }
+ 
 -static inline void lock_bin(int i)
--{
++void __rpmalloc_set_thread_heap(void *heap)
+ {
 -	lock(mal.bins[i].lock);
 -	if (!mal.bins[i].head)
 -		mal.bins[i].head = mal.bins[i].tail = BIN_TO_CHUNK(i);
@@ -522,11 +521,22 @@ index 9698259..0e06908 100644
 -		} else if (mal.binmap & 1ULL<<i)
 -			fprintf(stderr, "binmap wrongly contains %d!\n", i);
 -	}
--}
++	if (rp_heap_key_ready)
++		pthread_setspecific(rp_heap_key, heap);
+ }
 -#endif
--
+ 
 -static struct chunk *expand_heap(size_t n)
--{
++/*
++ * Thread exit: hand the thread's cached spans back to the global cache (or
++ * unmap them) instead of stranding them until process exit.  Without this,
++ * short-lived threads would make resident memory grow without bound.
++ * The TSD value IS the heap pointer, so a non-NULL value registers the
++ * destructor automatically.
++ */
++static void
++rp_thread_destructor(void *arg)
+ {
 -	static int heap_lock[2];
 -	static void *end;
 -	void *p;
@@ -536,14 +546,9 @@ index 9698259..0e06908 100644
 -	 * overhead needs, but if the heap can't be extended in-place,
 -	 * we need room for an extra zero-sized sentinel chunk. */
 -	n += SIZE_ALIGN;
-+/* Declared in rpmalloc.c; the upstream public header omits it. */
-+extern void rpmalloc_set_main_thread(void);
- 
+-
 -	lock(heap_lock);
-+static pthread_once_t rp_init_once = PTHREAD_ONCE_INIT;
-+static pthread_key_t rp_heap_key;
-+static volatile int rp_heap_key_ready;
- 
+-
 -	p = __expand_heap(&n);
 -	if (!p) {
 -		unlock(heap_lock);
@@ -577,15 +582,7 @@ index 9698259..0e06908 100644
 -}
 -
 -static int adjust_size(size_t *n)
-+/*
-+ * musl port: the thread heap pointer is kept in pthread TSD rather than a
-+ * TLS variable.  libc.so must not have a TLS block of its own (see the comment
-+ * in rpmalloc.c): the dynamic linker calls malloc before TLS relocations for
-+ * the loader itself are applied.  pthread TSD is available as soon as the
-+ * early thread pointer is set up in __dls2b.
-+ */
-+void *__rpmalloc_get_thread_heap(void)
- {
+-{
 -	/* Result of pointer difference must fit in ptrdiff_t. */
 -	if (*n-1 > PTRDIFF_MAX - SIZE_ALIGN - PAGE_SIZE) {
 -		if (*n) {
@@ -595,14 +592,21 @@ index 9698259..0e06908 100644
 -			*n = SIZE_ALIGN;
 -			return 0;
 -		}
--	}
++	/*
++	 * musl zeroes the TSD slot before calling the destructor, so pass the
++	 * heap pointer explicitly instead of relying on get_thread_heap_raw().
++	 */
++	if (arg) {
++		extern void __rpmalloc_thread_finalize(void*);
++		__rpmalloc_thread_finalize(arg);
+ 	}
 -	*n = (*n + OVERHEAD + SIZE_ALIGN - 1) & SIZE_MASK;
 -	return 0;
-+	return rp_heap_key_ready ? pthread_getspecific(rp_heap_key) : 0;
  }
  
 -static void unbin(struct chunk *c, int i)
-+void __rpmalloc_set_thread_heap(void *heap)
++static void
++rp_init(void)
  {
 -	if (c->prev == c->next)
 -		a_and_64(&mal.binmap, ~(1ULL<<i));
@@ -627,21 +631,10 @@ index 9698259..0e06908 100644
 -		unlock_bin(i);
 -	}
 -	return 0;
-+	if (rp_heap_key_ready)
-+		pthread_setspecific(rp_heap_key, heap);
- }
- 
+-}
+-
 -static int alloc_rev(struct chunk *c)
-+/*
-+ * Thread exit: hand the thread's cached spans back to the global cache (or
-+ * unmap them) instead of stranding them until process exit.  Without this,
-+ * short-lived threads would make resident memory grow without bound.
-+ * The TSD value IS the heap pointer, so a non-NULL value registers the
-+ * destructor automatically.
-+ */
-+static void
-+rp_thread_destructor(void *arg)
- {
+-{
 -	int i;
 -	size_t k;
 -	while (!((k=c->psize) & C_INUSE)) {
@@ -653,25 +646,16 @@ index 9698259..0e06908 100644
 -			return 1;
 -		}
 -		unlock_bin(i);
-+	/*
-+	 * musl zeroes the TSD slot before calling the destructor, so pass the
-+	 * heap pointer explicitly instead of relying on get_thread_heap_raw().
-+	 */
-+	if (arg) {
-+		extern void __rpmalloc_thread_finalize(void*);
-+		__rpmalloc_thread_finalize(arg);
- 	}
+-	}
 -	return 0;
- }
- 
+-}
+-
 -
 -/* pretrim - trims a chunk _prior_ to removing it from its bin.
 - * Must be called with i as the ideal bin for size n, j the bin
 - * for the _free_ chunk self, and bin j locked. */
 -static int pretrim(struct chunk *self, size_t n, int i, int j)
-+static void
-+rp_init(void)
- {
+-{
 -	size_t n1;
 -	struct chunk *next, *split;
 -
@@ -701,21 +685,6 @@ index 9698259..0e06908 100644
 -}
 -
 -static void trim(struct chunk *self, size_t n)
--{
--	size_t n1 = CHUNK_SIZE(self);
--	struct chunk *next, *split;
--
--	if (n >= n1 - DONTCARE) return;
--
--	next = NEXT_CHUNK(self);
--	split = (void *)((char *)self + n);
--
--	split->psize = n | C_INUSE;
--	split->csize = n1-n | C_INUSE;
--	next->psize = n1-n | C_INUSE;
--	self->csize = n | C_INUSE;
--
--	__bin_chunk(split);
 +	/* The key must exist before rpmalloc_initialize() assigns a heap to
 +	 * this thread.  pthread_key_create does not allocate through malloc. */
 +	if (pthread_key_create(&rp_heap_key, rp_thread_destructor))
@@ -752,7 +721,21 @@ index 9698259..0e06908 100644
 + */
 +static void __attribute__((constructor))
 +rp_early_init(void)
-+{
+ {
+-	size_t n1 = CHUNK_SIZE(self);
+-	struct chunk *next, *split;
+-
+-	if (n >= n1 - DONTCARE) return;
+-
+-	next = NEXT_CHUNK(self);
+-	split = (void *)((char *)self + n);
+-
+-	split->psize = n | C_INUSE;
+-	split->csize = n1-n | C_INUSE;
+-	next->psize = n1-n | C_INUSE;
+-	self->csize = n | C_INUSE;
+-
+-	__bin_chunk(split);
 +	__rpmalloc_ensure_initialized();
  }
  
@@ -906,14 +889,7 @@ index 9698259..0e06908 100644
 -		//memmove(CHUNK_TO_MEM(self), p, n0-OVERHEAD);
 -		trim(self, n);
 -		return CHUNK_TO_MEM(self);
-+	/* musl port / POSIX conformance: upstream rprealloc returns the ORIGINAL
-+	 * pointer (non-NULL) with errno=EINVAL when size exceeds MAX_ALLOC_SIZE.
-+	 * A caller would treat that as success and write past the old block.
-+	 * A failed realloc must return NULL and leave the original block intact. */
-+	if (n >= RPMALLOC_MAX_ALLOC_SIZE) {
-+		errno = ENOMEM;
-+		return 0;
- 	}
+-	}
 -
 -copy_realloc:
 -	/* As a last resort, allocate a new chunk and copy to it. */
@@ -923,12 +899,10 @@ index 9698259..0e06908 100644
 -	memcpy(new, p, n0-OVERHEAD);
 -	free(CHUNK_TO_MEM(self));
 -	return new;
-+	return rprealloc(p, n);
- }
- 
+-}
+-
 -void __bin_chunk(struct chunk *self)
-+void free(void *p)
- {
+-{
 -	struct chunk *next = NEXT_CHUNK(self);
 -	size_t final_size, new_size, size;
 -	int reclaim=0;
@@ -991,9 +965,20 @@ index 9698259..0e06908 100644
 -		__mmap((void *)a, b-a, PROT_READ|PROT_WRITE,
 -			MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED, -1, 0);
 -#endif
--	}
--
++	/* musl port / POSIX conformance: upstream rprealloc returns the ORIGINAL
++	 * pointer (non-NULL) with errno=EINVAL when size exceeds MAX_ALLOC_SIZE.
++	 * A caller would treat that as success and write past the old block.
++	 * A failed realloc must return NULL and leave the original block intact. */
++	if (n >= RPMALLOC_MAX_ALLOC_SIZE) {
++		errno = ENOMEM;
++		return 0;
+ 	}
++	return rprealloc(p, n);
++}
+ 
 -	unlock_bin(i);
++void free(void *p)
++{
 +	rpfree(p);
  }
  
@@ -1067,9 +1052,6 @@ index 9698259..0e06908 100644
 +	(void)start;
 +	(void)end;
  }
-diff --git a/src/malloc/malloc_usable_size.c b/src/malloc/malloc_usable_size.c
-deleted file mode 100644
-index 672b518..0000000
 --- a/src/malloc/malloc_usable_size.c
 +++ /dev/null
 @@ -1,9 +0,0 @@
@@ -1082,9 +1064,6 @@ index 672b518..0000000
 -{
 -	return p ? CHUNK_SIZE(MEM_TO_CHUNK(p)) - OVERHEAD : 0;
 -}
-diff --git a/src/malloc/memalign.c b/src/malloc/memalign.c
-deleted file mode 100644
-index cf9dfbd..0000000
 --- a/src/malloc/memalign.c
 +++ /dev/null
 @@ -1,54 +0,0 @@
@@ -1142,9 +1121,6 @@ index cf9dfbd..0000000
 -}
 -
 -weak_alias(__memalign, memalign);
-diff --git a/src/malloc/posix_memalign.c b/src/malloc/posix_memalign.c
-deleted file mode 100644
-index 2ea8bd8..0000000
 --- a/src/malloc/posix_memalign.c
 +++ /dev/null
 @@ -1,12 +0,0 @@
@@ -1160,9 +1136,6 @@ index 2ea8bd8..0000000
 -	*res = mem;
 -	return 0;
 -}
-diff --git a/src/malloc/rpmalloc.c b/src/malloc/rpmalloc.c
-new file mode 100644
-index 0000000..243d007
 --- /dev/null
 +++ b/src/malloc/rpmalloc.c
 @@ -0,0 +1,3709 @@
@@ -4875,9 +4848,6 @@ index 0000000..243d007
 +#include "malloc.c"
 +
 +#endif
-diff --git a/src/malloc/rpmalloc.h b/src/malloc/rpmalloc.h
-new file mode 100644
-index 0000000..00a860d
 --- /dev/null
 +++ b/src/malloc/rpmalloc.h
 @@ -0,0 +1,365 @@
@@ -5246,9 +5216,6 @@ index 0000000..00a860d
 +#ifdef __cplusplus
 +}
 +#endif
-diff --git a/src/malloc/rpmalloc_config.h b/src/malloc/rpmalloc_config.h
-new file mode 100644
-index 0000000..337fbe7
 --- /dev/null
 +++ b/src/malloc/rpmalloc_config.h
 @@ -0,0 +1,67 @@
@@ -5319,9 +5286,6 @@ index 0000000..337fbe7
 +void __rpmalloc_fork_child(void);
 +
 +#endif
-diff --git a/src/malloc/stdatomic.h b/src/malloc/stdatomic.h
-new file mode 100644
-index 0000000..e453954
 --- /dev/null
 +++ b/src/malloc/stdatomic.h
 @@ -0,0 +1,44 @@
@@ -5369,6 +5333,3 @@ index 0000000..e453954
 +})
 +
 +#endif
--- 
-2.34.1
-

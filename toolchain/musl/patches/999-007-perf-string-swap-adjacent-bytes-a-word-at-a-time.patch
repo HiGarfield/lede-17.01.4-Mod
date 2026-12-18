@@ -45,8 +45,6 @@ Correctness:
  src/string/swab.c | 29 +++++++++++++++++++++++++----
  1 file changed, 25 insertions(+), 4 deletions(-)
 
-diff --git a/src/string/swab.c b/src/string/swab.c
-index ace0f46..a9d026c 100644
 --- a/src/string/swab.c
 +++ b/src/string/swab.c
 @@ -1,12 +1,33 @@
@@ -87,6 +85,3 @@ index ace0f46..a9d026c 100644
  		dest += 2;
  		src += 2;
  	}
--- 
-2.43.0
-

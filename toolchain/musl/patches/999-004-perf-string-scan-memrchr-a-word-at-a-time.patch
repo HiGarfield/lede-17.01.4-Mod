@@ -34,8 +34,6 @@ Correctness:
  src/string/memrchr.c | 34 +++++++++++++++++++++++++++++++++-
  1 file changed, 33 insertions(+), 1 deletion(-)
 
-diff --git a/src/string/memrchr.c b/src/string/memrchr.c
-index e51748b..e9fab42 100644
 --- a/src/string/memrchr.c
 +++ b/src/string/memrchr.c
 @@ -1,10 +1,42 @@
@@ -82,6 +80,3 @@ index e51748b..e9fab42 100644
  	return 0;
  }
  
--- 
-2.43.0
-

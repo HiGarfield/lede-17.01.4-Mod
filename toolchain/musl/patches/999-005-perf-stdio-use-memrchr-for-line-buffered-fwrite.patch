@@ -34,11 +34,9 @@ Correctness:
  src/stdio/fwrite.c | 6 ++++--
  1 file changed, 4 insertions(+), 2 deletions(-)
 
-diff --git a/src/stdio/fwrite.c b/src/stdio/fwrite.c
-index 7a567b2..3126e7c 100644
 --- a/src/stdio/fwrite.c
 +++ b/src/stdio/fwrite.c
-@@ -10,8 +10,10 @@ size_t __fwritex(const unsigned char *restrict s, size_t l, FILE *restrict f)
+@@ -10,8 +10,10 @@ size_t __fwritex(const unsigned char *re
  	if (l > f->wend - f->wpos) return f->write(f, s, l);
  
  	if (f->lbf >= 0) {
@@ -51,6 +49,3 @@ index 7a567b2..3126e7c 100644
  		if (i) {
  			size_t n = f->write(f, s, i);
  			if (n < i) return n;
--- 
-2.43.0
-
