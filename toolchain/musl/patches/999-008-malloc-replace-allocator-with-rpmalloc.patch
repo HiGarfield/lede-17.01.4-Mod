@@ -1602,7 +1602,7 @@ zero data errors, zero crashes and bounded memory growth.
 +#if ENABLE_VALIDATE_ARGS
 +//! Maximum allocation size to avoid integer overflow
 +#undef  MAX_ALLOC_SIZE
-+#define MAX_ALLOC_SIZE            (((size_t)-1) - _memory_span_size)
++#define MAX_ALLOC_SIZE            RPMALLOC_MAX_ALLOC_SIZE
 +#endif
 +
 +#define pointer_offset(ptr, ofs) (void*)((char*)(ptr) + (ptrdiff_t)(ofs))
@@ -5263,7 +5263,7 @@ zero data errors, zero crashes and bounded memory growth.
 +#endif
 --- a/src/malloc/rpmalloc_config.h
 +++ b/src/malloc/rpmalloc_config.h
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,73 @@
 +/*
 + * musl 1.1.24 / rpmalloc 1.4.4 tuning parameters
 + *
@@ -5281,6 +5281,9 @@ zero data errors, zero crashes and bounded memory growth.
 +#ifndef RPMALLOC_CONFIG_H
 +#define RPMALLOC_CONFIG_H
 +
++#include <stddef.h>
++#include <stdint.h>
++
 +/* --- Base strategy --- */
 +#define ENABLE_THREAD_CACHE          1  /* Per-thread lock-free cache; fast path takes no global lock */
 +#define ENABLE_GLOBAL_CACHE          1  /* Transit cache for cross-thread frees and thread exits */
@@ -5294,11 +5297,13 @@ zero data errors, zero crashes and bounded memory growth.
 +#define DISABLE_UNMAP                0  /* Allow munmap/madvise to return physical pages */
 +#define RPMALLOC_CONFIGURABLE        0  /* Fixed 64KiB span; no runtime reconfiguration */
 +
-+/* musl port: rpmalloc.c's VALIDATE_ARGS ceiling is ((size_t)-1) - span size.
-+ * Publish the same ceiling to the musl glue so standard entry points can
-+ * enforce POSIX failure semantics before calling into rpmalloc. */
++/* musl port: publish the allocation ceiling to both rpmalloc.c and the
++ * musl glue so standard entry points enforce POSIX failure semantics before
++ * calling into rpmalloc. */
 +#define RPMALLOC_SPAN_SIZE            (64 * 1024)
-+#define RPMALLOC_MAX_ALLOC_SIZE       ((size_t)-1 - RPMALLOC_SPAN_SIZE)
++/* Keep sizes inside the pointer-difference range used by musl and the
++ * allocator; larger requests fail with NULL/ENOMEM before any arithmetic. */
++#define RPMALLOC_MAX_ALLOC_SIZE       ((size_t)PTRDIFF_MAX - RPMALLOC_SPAN_SIZE)
 +
 +/* --- Span and mapping granularity --- */
 +/* Keep the rpmalloc default 64KiB span. Map 8 spans (512KiB) per request so
