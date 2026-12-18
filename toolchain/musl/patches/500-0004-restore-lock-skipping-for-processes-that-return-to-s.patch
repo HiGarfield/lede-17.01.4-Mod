@@ -12,10 +12,9 @@ locking is needed, it's possible to avoid an extra (possibly costly)
 memory load after the lock is taken.
 ---
  src/internal/libc.h         | 1 +
- src/malloc/malloc.c         | 5 ++++-
  src/thread/__lock.c         | 4 +++-
  src/thread/pthread_create.c | 8 ++++----
- 4 files changed, 12 insertions(+), 6 deletions(-)
+ 3 files changed, 8 insertions(+), 5 deletions(-)
 
 --- a/src/internal/libc.h
 +++ b/src/internal/libc.h
@@ -27,21 +26,6 @@ memory load after the lock is taken.
  	int threads_minus_1;
  	size_t *auxv;
  	struct tls_module *tls_head;
---- a/src/malloc/malloc.c
-+++ b/src/malloc/malloc.c
-@@ -26,8 +26,11 @@ int __malloc_replaced;
- 
- static inline void lock(volatile int *lk)
- {
--	if (libc.threaded)
-+	int need_locks = libc.need_locks;
-+	if (need_locks) {
- 		while(a_swap(lk, 1)) __wait(lk, lk+1, 1, 1);
-+		if (need_locks < 0) libc.need_locks = 0;
-+	}
- }
- 
- static inline void unlock(volatile int *lk)
 --- a/src/thread/__lock.c
 +++ b/src/thread/__lock.c
 @@ -18,9 +18,11 @@
