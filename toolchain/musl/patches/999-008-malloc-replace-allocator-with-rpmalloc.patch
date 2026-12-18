@@ -1186,7 +1186,7 @@ zero data errors, zero crashes and bounded memory growth.
 -}
 --- /dev/null
 +++ b/src/malloc/rpmalloc.c
-@@ -0,0 +1,3740 @@
+@@ -0,0 +1,3745 @@
 +/* rpmalloc.c  -  Memory allocator  -  Public Domain  -  2016-2020 Mattias Jansson
 + *
 + * This library provides a cross-platform lock free thread caching malloc implementation in C11.
@@ -3252,8 +3252,13 @@ zero data errors, zero crashes and bounded memory growth.
 +	 * under a tight RLIMIT_AS.  Upstream adopted the deferred list on that
 +	 * NULL heap and crashed; a thread must simply remain without a heap and
 +	 * fail its allocations with ENOMEM instead. */
-+	if (heap)
++	if (heap) {
++		/* Adopt as the new owner before walking the deferred list: a
++		 * deferred huge span must be unmapped here, not re-deferred
++		 * because owner_thread still holds the orphan sentinel. */
++		heap->owner_thread = get_thread_id();
 +		_rpmalloc_heap_cache_adopt_deferred(heap, 0);
++	}
 +	return heap;
 +}
 +
