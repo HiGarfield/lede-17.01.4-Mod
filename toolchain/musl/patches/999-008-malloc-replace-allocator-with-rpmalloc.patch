@@ -1233,7 +1233,7 @@ zero data errors, zero crashes and bounded memory growth.
 -}
 --- a/src/malloc/rpmalloc.c
 +++ b/src/malloc/rpmalloc.c
-@@ -0,0 +1,3744 @@
+@@ -0,0 +1,3906 @@
 +/* rpmalloc.c  -  Memory allocator  -  Public Domain  -  2016-2020 Mattias Jansson
 + *
 + * This library provides a cross-platform lock free thread caching malloc implementation in C11.
@@ -1779,6 +1779,8 @@ zero data errors, zero crashes and bounded memory growth.
 +	atomicptr_t  span_free_deferred;
 +	//! Number of full spans
 +	size_t       full_span_count;
++	//! Total spans held in all heap caches (span units)
++	uint32_t     cached_span_units;
 +	//! Mapped but unused spans
 +	span_t*      span_reserve;
 +	//! Master span for mapped but unused spans
@@ -2338,6 +2340,12 @@ zero data errors, zero crashes and bounded memory growth.
 +
 +static void
 +_rpmalloc_heap_cache_insert(heap_t* heap, span_t* span);
++static void
++_rpmalloc_heap_cache_globalize_one(heap_t* heap, span_t* span, size_t span_count);
++static int
++_rpmalloc_heap_cache_evict_one(heap_t* heap);
++static size_t
++_rpmalloc_heap_cache_unit_limit(void);
 +
 +static void
 +_rpmalloc_heap_finalize(heap_t* heap);
@@ -2364,6 +2372,10 @@ zero data errors, zero crashes and bounded memory growth.
 +	span_t* span = heap->span_reserve;
 +	heap->span_reserve = (span_t*)pointer_offset(span, span_count * _memory_span_size);
 +	heap->spans_reserved -= (uint32_t)span_count;
++	if (heap->cached_span_units >= span_count)
++		heap->cached_span_units -= (uint32_t)span_count;
++	else
++		heap->cached_span_units = 0;
 +
 +	_rpmalloc_span_mark_as_subspan_unless_master(heap->span_reserve_master, span, span_count);
 +	if (span_count <= LARGE_CLASS_COUNT)
@@ -2412,8 +2424,33 @@ zero data errors, zero crashes and bounded memory growth.
 +		span_t* reserved_spans = (span_t*)pointer_offset(span, span_count * _memory_span_size);
 +		size_t reserved_count = aligned_span_count - span_count;
 +		if (heap->spans_reserved) {
-+			_rpmalloc_span_mark_as_subspan_unless_master(heap->span_reserve_master, heap->span_reserve, heap->spans_reserved);
++			size_t old_reserved = heap->spans_reserved;
++			_rpmalloc_span_mark_as_subspan_unless_master(heap->span_reserve_master, heap->span_reserve, old_reserved);
++			heap->spans_reserved = 0;
++			if (heap->cached_span_units >= old_reserved)
++				heap->cached_span_units -= (uint32_t)old_reserved;
++			else
++				heap->cached_span_units = 0;
 +			_rpmalloc_heap_cache_insert(heap, heap->span_reserve);
++		}
++		size_t reserve_limit = _rpmalloc_heap_cache_unit_limit();
++		while (heap->cached_span_units + reserved_count > reserve_limit &&
++		       heap->cached_span_units &&
++		       _rpmalloc_heap_cache_evict_one(heap))
++			;
++		size_t heap_reserve_count = reserved_count;
++		if (heap->cached_span_units + heap_reserve_count > reserve_limit)
++			heap_reserve_count = heap->cached_span_units < reserve_limit ?
++				reserve_limit - heap->cached_span_units : 0;
++		if (heap_reserve_count > _memory_heap_reserve_count)
++			heap_reserve_count = _memory_heap_reserve_count;
++		if (heap_reserve_count < reserved_count) {
++			size_t excess_count = reserved_count - heap_reserve_count;
++			span_t* excess_span = (span_t*)pointer_offset(reserved_spans,
++				heap_reserve_count * _memory_span_size);
++			_rpmalloc_span_mark_as_subspan_unless_master(span, excess_span, excess_count);
++			_rpmalloc_span_unmap(excess_span);
++			reserved_count = heap_reserve_count;
 +		}
 +		if (reserved_count > _memory_heap_reserve_count) {
 +			// If huge pages or eager spam map count, the global reserve spin lock is held by caller, _rpmalloc_span_map
@@ -2514,9 +2551,23 @@ zero data errors, zero crashes and bounded memory growth.
 +	if (!heap->finalize) {
 +		_rpmalloc_stat_inc(&heap->span_use[0].spans_to_cache);
 +		_rpmalloc_stat_inc(&heap->size_class_use[span->size_class].spans_to_cache);
-+		if (heap->size_class[span->size_class].cache)
-+			_rpmalloc_heap_cache_insert(heap, heap->size_class[span->size_class].cache);
-+		heap->size_class[span->size_class].cache = span;
++		heap_size_class_t* heap_class = &heap->size_class[span->size_class];
++		span_t* old = heap_class->cache;
++		if (old) {
++			heap_class->cache = span;
++			_rpmalloc_heap_cache_insert(heap, old);
++		} else {
++			size_t limit = _rpmalloc_heap_cache_unit_limit();
++			while (heap->cached_span_units + 1 > limit &&
++			       _rpmalloc_heap_cache_evict_one(heap))
++				;
++			if (heap->cached_span_units + 1 > limit) {
++				_rpmalloc_heap_cache_globalize_one(heap, span, 1);
++				return;
++			}
++			heap_class->cache = span;
++			heap->cached_span_units += 1;
++		}
 +	} else {
 +		_rpmalloc_span_unmap(span);
 +	}
@@ -2811,6 +2862,62 @@ zero data errors, zero crashes and bounded memory growth.
 +
 +#endif
 +
++static size_t
++_rpmalloc_heap_cache_unit_limit(void) {
++	size_t units = CACHE_BYTES_PER_HEAP_LIMIT / _memory_span_size;
++	if (units < 1)
++		units = 1;
++	return units;
++}
++
++static void
++_rpmalloc_heap_cache_globalize_one(heap_t* heap, span_t* span, size_t span_count) {
++	(void)heap;
++#if ENABLE_GLOBAL_CACHE
++	_rpmalloc_stat_add64(&heap->thread_to_global, (int64_t)(span_count * _memory_span_size));
++	_rpmalloc_stat_add(&heap->span_use[span_count - 1].spans_to_global, 1);
++	_rpmalloc_global_cache_insert_spans(&span, span_count, 1);
++#else
++	(void)span_count;
++	_rpmalloc_span_unmap(span);
++#endif
++}
++
++static int
++_rpmalloc_heap_cache_evict_one(heap_t* heap) {
++#if ENABLE_THREAD_CACHE
++	span_cache_t* span_cache = &heap->span_cache;
++	if (span_cache->count) {
++		span_t* span = span_cache->span[--span_cache->count];
++		heap->cached_span_units -= 1;
++		_rpmalloc_heap_cache_globalize_one(heap, span, 1);
++		return 1;
++	}
++	for (size_t iclass = 1; iclass < LARGE_CLASS_COUNT; ++iclass) {
++		span_large_cache_t* large = heap->span_large_cache + (iclass - 1);
++		if (large->count) {
++			size_t span_count = iclass + 1;
++			span_t* span = large->span[--large->count];
++			heap->cached_span_units -= (uint32_t)span_count;
++			_rpmalloc_heap_cache_globalize_one(heap, span, span_count);
++			return 1;
++		}
++	}
++	for (size_t iclass = 0; iclass < SIZE_CLASS_COUNT; ++iclass) {
++		span_t* span = heap->size_class[iclass].cache;
++		if (span) {
++			heap->size_class[iclass].cache = 0;
++			heap->cached_span_units -= 1;
++			_rpmalloc_heap_cache_globalize_one(heap, span, 1);
++			return 1;
++		}
++	}
++#else
++	(void)heap;
++#endif
++	return 0;
++}
++
 +////////////
 +///
 +/// Heap control
@@ -2822,9 +2929,14 @@ zero data errors, zero crashes and bounded memory growth.
 +//! Store the given spans as reserve in the given heap
 +static void
 +_rpmalloc_heap_set_reserved_spans(heap_t* heap, span_t* master, span_t* reserve, size_t reserve_span_count) {
++	if (heap->spans_reserved <= heap->cached_span_units)
++		heap->cached_span_units -= heap->spans_reserved;
++	else
++		heap->cached_span_units = 0;
 +	heap->span_reserve_master = master;
 +	heap->span_reserve = reserve;
 +	heap->spans_reserved = (uint32_t)reserve_span_count;
++	heap->cached_span_units += (uint32_t)reserve_span_count;
 +}
 +
 +//! Adopt the deferred span cache list, optionally extracting the first single span for immediate re-use
@@ -2904,6 +3016,7 @@ zero data errors, zero crashes and bounded memory growth.
 +			_rpmalloc_span_unmap(span_cache->span[ispan]);
 +		span_cache->count = 0;
 +	}
++	heap->cached_span_units = 0;
 +#endif
 +
 +	if (heap->full_span_count) {
@@ -2941,24 +3054,23 @@ zero data errors, zero crashes and bounded memory growth.
 +	}
 +#if ENABLE_THREAD_CACHE
 +	size_t span_count = span->span_count;
++	size_t unit_limit = _rpmalloc_heap_cache_unit_limit();
 +	_rpmalloc_stat_inc(&heap->span_use[span_count - 1].spans_to_cache);
++	while (heap->cached_span_units + span_count > unit_limit &&
++	       heap->cached_span_units &&
++	       _rpmalloc_heap_cache_evict_one(heap))
++		;
++	if (heap->cached_span_units + span_count > unit_limit) {
++		_rpmalloc_heap_cache_globalize_one(heap, span, span_count);
++		return;
++	}
 +	if (span_count == 1) {
 +		span_cache_t* span_cache = &heap->span_cache;
-+		/* musl port: cap the per-thread cache by bytes, not only by count */
-+		size_t cache_limit = CACHE_BYTES_PER_HEAP_LIMIT / _memory_span_size;
++		size_t cache_limit = unit_limit;
 +		if (cache_limit > MAX_THREAD_SPAN_CACHE)
 +			cache_limit = MAX_THREAD_SPAN_CACHE;
-+		if (cache_limit <= THREAD_SPAN_CACHE_TRANSFER)
-+			cache_limit = THREAD_SPAN_CACHE_TRANSFER + 1;
-+		/*
-+		 * musl port / safety: spans can be adopted from the global cache in a
-+		 * batch larger than this byte-derived limit, leaving count above it.
-+		 * Upstream checks "count == cache_limit" AFTER the insert; with a
-+		 * reduced limit that equality can be skipped forever and span[count++]
-+		 * walks past the fixed-size array into the next cache's count field
-+		 * (observed as a SIGSEGV in long concurrent soak tests).  Drain with
-+		 * >= BEFORE inserting so count can never exceed the array capacity.
-+		 */
++		if (cache_limit < 1)
++			cache_limit = 1;
 +		if (span_cache->count >= cache_limit) {
 +			size_t transfer_count = THREAD_SPAN_CACHE_TRANSFER;
 +			if (transfer_count > span_cache->count)
@@ -2975,21 +3087,23 @@ zero data errors, zero crashes and bounded memory growth.
 +				_rpmalloc_span_unmap(span_cache->span[remain_count + ispan]);
 +#endif
 +			span_cache->count = remain_count;
++			heap->cached_span_units -= (uint32_t)transfer_count;
 +		}
 +		span_cache->span[span_cache->count++] = span;
++		heap->cached_span_units += 1;
 +	} else {
 +		size_t cache_idx = span_count - 2;
 +		span_large_cache_t* span_cache = heap->span_large_cache + cache_idx;
 +		size_t cache_limit = (MAX_THREAD_SPAN_LARGE_CACHE - (span_count >> 1));
-+		/* musl port: cap the per-thread cache by bytes, not only by count */
-+		size_t byte_limit = CACHE_BYTES_PER_HEAP_LIMIT / (span_count * _memory_span_size);
-+		if (!byte_limit)
-+			byte_limit = 1;
-+		if (cache_limit > byte_limit)
-+			cache_limit = byte_limit;
++		size_t unit_limit_per_class = unit_limit / span_count;
++		if (!unit_limit_per_class)
++			unit_limit_per_class = 1;
++		if (cache_limit > unit_limit_per_class)
++			cache_limit = unit_limit_per_class;
 +		if (cache_limit > MAX_THREAD_SPAN_LARGE_CACHE)
 +			cache_limit = MAX_THREAD_SPAN_LARGE_CACHE;
-+		/* musl port / safety: see the span_count == 1 branch above. */
++		if (cache_limit < 1)
++			cache_limit = 1;
 +		if (span_cache->count >= cache_limit) {
 +			const size_t transfer_limit = 2 + (cache_limit >> 2);
 +			size_t transfer_count = THREAD_SPAN_LARGE_CACHE_TRANSFER;
@@ -3009,8 +3123,10 @@ zero data errors, zero crashes and bounded memory growth.
 +				_rpmalloc_span_unmap(span_cache->span[remain_count + ispan]);
 +#endif
 +			span_cache->count = remain_count;
++			heap->cached_span_units -= (uint32_t)(transfer_count * span_count);
 +		}
 +		span_cache->span[span_cache->count++] = span;
++		heap->cached_span_units += (uint32_t)span_count;
 +	}
 +#else
 +	(void)sizeof(heap);
@@ -3030,6 +3146,7 @@ zero data errors, zero crashes and bounded memory growth.
 +		span_cache = (span_cache_t*)(heap->span_large_cache + (span_count - 2));
 +	if (span_cache->count) {
 +		_rpmalloc_stat_inc(&heap->span_use[span_count - 1].spans_from_cache);
++		heap->cached_span_units -= (uint32_t)span_count;
 +		return span_cache->span[--span_cache->count];
 +	}
 +#endif
@@ -3069,10 +3186,20 @@ zero data errors, zero crashes and bounded memory growth.
 +		span_cache = (span_cache_t*)(heap->span_large_cache + (span_count - 2));
 +		wanted_count = THREAD_SPAN_LARGE_CACHE_TRANSFER;
 +	}
++	size_t limit = _rpmalloc_heap_cache_unit_limit();
++	size_t remaining = heap->cached_span_units < limit ?
++		limit - heap->cached_span_units : 0;
++	size_t max_wanted = remaining / span_count;
++	if (wanted_count > max_wanted)
++		wanted_count = max_wanted;
++	if (!wanted_count)
++		return 0;
 +	span_cache->count = _rpmalloc_global_cache_extract_spans(span_cache->span, span_count, wanted_count);
 +	if (span_cache->count) {
++		heap->cached_span_units += (uint32_t)(span_cache->count * span_count);
 +		_rpmalloc_stat_add64(&heap->global_to_thread, span_count * span_cache->count * _memory_span_size);
 +		_rpmalloc_stat_add(&heap->span_use[span_count - 1].spans_from_global, span_cache->count);
++		heap->cached_span_units -= (uint32_t)span_count;
 +		return span_cache->span[--span_cache->count];
 +	}
 +#else
@@ -3111,6 +3238,7 @@ zero data errors, zero crashes and bounded memory growth.
 +#if ENABLE_THREAD_CACHE
 +	if (heap_size_class && heap_size_class->cache) {
 +		span = heap_size_class->cache;
++		heap->cached_span_units -= 1;
 +		heap_size_class->cache = (heap->span_cache.count ? heap->span_cache.span[--heap->span_cache.count] : 0);
 +		_rpmalloc_inc_span_statistics(heap, span_count, class_idx);
 +		return span;
@@ -3326,6 +3454,21 @@ zero data errors, zero crashes and bounded memory growth.
 +			span_cache->count = 0;
 +		}
 +#endif
++		for (size_t iclass = 0; iclass < SIZE_CLASS_COUNT; ++iclass) {
++			span_t* cached = heap->size_class[iclass].cache;
++			if (!cached)
++				continue;
++			heap->size_class[iclass].cache = 0;
++#if ENABLE_GLOBAL_CACHE
++			if (heap->finalize)
++				_rpmalloc_span_unmap(cached);
++			else
++				_rpmalloc_heap_cache_globalize_one(heap, cached, 1);
++#else
++			_rpmalloc_span_unmap(cached);
++#endif
++		}
++		heap->cached_span_units = 0;
 +	}
 +
 +	if (get_thread_heap_raw() == heap)
@@ -3404,6 +3547,7 @@ zero data errors, zero crashes and bounded memory growth.
 +		span_cache->count = 0;
 +	}
 +#endif
++	heap->cached_span_units = 0;
 +	rpmalloc_assert(!atomic_load_ptr(&heap->span_free_deferred), "Heaps still active during finalization");
 +}
 +
@@ -3818,13 +3962,23 @@ zero data errors, zero crashes and bounded memory growth.
 +	heap_t* heap = span->heap;
 +	rpmalloc_assert(heap, "No thread heap");
 +#if ENABLE_THREAD_CACHE
-+	const int set_as_reserved = ((span->span_count > 1) && (heap->span_cache.count == 0) && !heap->finalize && !heap->spans_reserved);
++	int set_as_reserved = ((span->span_count > 1) && (heap->span_cache.count == 0) && !heap->finalize && !heap->spans_reserved);
 +#else
-+	const int set_as_reserved = ((span->span_count > 1) && !heap->finalize && !heap->spans_reserved);
++	int set_as_reserved = ((span->span_count > 1) && !heap->finalize && !heap->spans_reserved);
 +#endif
++	if (set_as_reserved) {
++		size_t limit = _rpmalloc_heap_cache_unit_limit();
++		while (heap->cached_span_units + span->span_count > limit &&
++		       heap->cached_span_units &&
++		       _rpmalloc_heap_cache_evict_one(heap))
++			;
++		if (heap->cached_span_units + span->span_count > limit)
++			set_as_reserved = 0;
++	}
 +	if (set_as_reserved) {
 +		heap->span_reserve = span;
 +		heap->spans_reserved = span->span_count;
++		heap->cached_span_units += span->span_count;
 +		if (span->flags & SPAN_FLAG_MASTER) {
 +			heap->span_reserve_master = span;
 +		} else { //SPAN_FLAG_SUBSPAN
@@ -4907,6 +5061,13 @@ zero data errors, zero crashes and bounded memory growth.
 +			span = next_span;
 +		}
 +		heap->size_class[iclass].partial_span = 0;
++		span = heap->size_class[iclass].cache;
++		if (span) {
++			heap->size_class[iclass].cache = 0;
++			if (heap->cached_span_units)
++				heap->cached_span_units -= 1;
++			_rpmalloc_heap_cache_insert(heap, span);
++		}
 +		span = heap->full_span[iclass];
 +		while (span) {
 +			next_span = span->next;
@@ -4948,6 +5109,7 @@ zero data errors, zero crashes and bounded memory growth.
 +#endif
 +		span_cache->count = 0;
 +	}
++	heap->cached_span_units = 0;
 +#endif
 +
 +#if ENABLE_STATISTICS
@@ -4980,7 +5142,7 @@ zero data errors, zero crashes and bounded memory growth.
 +#endif
 --- a/src/malloc/rpmalloc_config.h
 +++ b/src/malloc/rpmalloc_config.h
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,68 @@
 +/*
 + * musl 1.1.24 / rpmalloc 1.4.4 tuning parameters
 + *
@@ -4988,8 +5150,9 @@ zero data errors, zero crashes and bounded memory growth.
 + * embedded Linux. rpmalloc defaults target desktop/server machines (up to
 + * 400 cached 64KiB spans per thread = 25MiB, 4MiB virtual address space per
 + * mmap, global cache multiplied by another 8), which on small-memory devices
-+ * causes idle memory to be swallowed by caches. All three cache levels are
-+ * therefore capped by byte count.
++ * causes idle memory to be swallowed by caches. All per-heap cache levels
++ * (class, single-span, large-span and reserved spans) share one byte cap,
++ * and the global cache has a separate byte cap.
 + *
 + * Every macro is an existing rpmalloc tunable (or derived directly from
 + * one); the algorithm is unchanged. Rebuild with make to apply.
@@ -5017,11 +5180,9 @@ zero data errors, zero crashes and bounded memory growth.
 +#define RPMALLOC_MAX_ALLOC_SIZE       ((size_t)-1 - RPMALLOC_SPAN_SIZE)
 +
 +/* --- Span and mapping granularity --- */
-+/* Keep the rpmalloc default 64KiB span: best balance of fragmentation and
-+ * metadata overhead on small-memory targets. Each mmap requests only 8
-+ * spans = 512KiB of virtual address space (the default is 64 = 4MiB), so a
-+ * process under an 8MiB address-space cap can still start; the cost is a
-+ * slightly higher number of mmap calls. */
++/* Keep the rpmalloc default 64KiB span. Map 8 spans (512KiB) per request so
++ * small allocations avoid per-span mmap overhead; reserved spans are charged
++ * against the per-heap cache budget below. */
 +#define DEFAULT_SPAN_MAP_COUNT       8
 +
 +/* --- Per-thread cache (byte cap) --- */
@@ -5031,15 +5192,17 @@ zero data errors, zero crashes and bounded memory growth.
 +#define THREAD_SPAN_CACHE_TRANSFER   8
 +#define MAX_THREAD_SPAN_LARGE_CACHE 32  /* Must exceed LARGE_CLASS_COUNT/2 = 31.5 */
 +#define THREAD_SPAN_LARGE_CACHE_TRANSFER 4
-+/* A single thread heap caches at most 512KiB of spans; each per-class limit
-+ * is converted to bytes as span_count*64KiB, so even if every size class is
-+ * active the default 25MiB/thread behavior cannot occur. */
++/* Total spans cached by one heap across the class cache, single-span cache
++ * and all large-span caches are limited to 512KiB; older excess spans are
++ * moved to the global cache (or unmapped) so idle per-thread retention stays
++ * bounded even when many size classes are used. */
 +#define CACHE_BYTES_PER_HEAP_LIMIT   (512 * 1024)
 +
 +/* --- Global cache (byte cap) --- */
 +#define GLOBAL_CACHE_MULTIPLIER      1  /* Default 8; no longer scaled by thread count */
 +/* The global cache over all size classes holds at most 32 spans of 64KiB =
-+ * 2MiB; spans beyond that limit are unmapped/madvised back to the kernel. */
++ * 2MiB; spans beyond that limit are unmapped/madvised back to the kernel
++ * (except master spans with live subspans, which must be retained). */
 +#define GLOBAL_CACHE_SPAN_LIMIT      32
 +
 +/* musl port: atfork hooks provided by rpmalloc.c, wired up by malloc.c */
