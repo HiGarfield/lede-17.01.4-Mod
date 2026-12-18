@@ -160,15 +160,16 @@ zero data errors, zero crashes and bounded memory growth.
  #endif
 --- a/src/internal/pthread_impl.h
 +++ b/src/internal/pthread_impl.h
-@@ -48,6 +48,7 @@
+@@ -48,6 +48,8 @@
  	volatile int killlock[1];
  	char *dlerror_buf;
  	void *stdio_locks;
 +	void *rpmalloc_heap;
++	uintptr_t rpmalloc_gen;
  
  	/* Part 3 -- the positions of these fields relative to
  	 * the end of the structure is external and internal ABI. */
-@@ -141,6 +142,11 @@
+@@ -141,6 +143,14 @@
  
  extern hidden volatile size_t __pthread_tsd_size;
  extern hidden void *__pthread_tsd_main[];
@@ -176,6 +177,9 @@ zero data errors, zero crashes and bounded memory growth.
 +hidden void *__rpmalloc_get_thread_heap(void);
 +hidden void __rpmalloc_set_thread_heap(void *);
 +hidden void *__rpmalloc_get_thread_id(void);
++hidden void __rpmalloc_register_thread(void);
++hidden int __rpmalloc_thread_is_live(void *);
++hidden void __rpmalloc_thread_after_fork(void);
 +hidden void __rpmalloc_thread_cleanup(void);
  extern hidden volatile int __aio_fut;
  extern hidden volatile int __eintr_valid_flag;
@@ -403,7 +407,7 @@ zero data errors, zero crashes and bounded memory growth.
 -weak_alias(__simple_calloc, calloc);
 --- a/src/malloc/malloc.c
 +++ b/src/malloc/malloc.c
-@@ -1,548 +1,231 @@
+@@ -1,548 +1,258 @@
 +/*
 + * musl 1.1.24 standard malloc entry points, backed by rpmalloc 1.4.4.
 + *
@@ -460,6 +464,7 @@ zero data errors, zero crashes and bounded memory growth.
 +static struct pthread *rp_init_self;
 +static int rp_main_tid;
 +static void *rp_early_heap;
++static uintptr_t rp_thread_generation = 1;
 +static volatile int rp_atfork_done;
 +static volatile int rp_atfork_busy;
  
@@ -474,15 +479,7 @@ zero data errors, zero crashes and bounded memory growth.
  }
  
 -static inline void lock_bin(int i)
-+/*
-+ * musl port: the heap pointer is kept in struct pthread rather than a TLS
-+ * variable (libc.so cannot have TLS: the loader calls malloc before libc
-+ * TLS relocations are applied) or pthread TSD (key exhaustion must not
-+ * break malloc).  Dynamic startup may relocate the main pthread struct
-+ * when initial_tls is allocated; rp_early_heap bridges that window until
-+ * the allocator constructor runs with the final thread pointer.
-+ */
-+hidden void *__rpmalloc_get_thread_heap(void)
++hidden void __rpmalloc_register_thread(void)
  {
 -	lock(mal.bins[i].lock);
 -	if (!mal.bins[i].head)
@@ -564,11 +561,14 @@ zero data errors, zero crashes and bounded memory growth.
 -		} else if (mal.binmap & 1ULL<<i)
 -			fprintf(stderr, "binmap wrongly contains %d!\n", i);
 -	}
--}
++	__atomic_store_n(&__pthread_self()->rpmalloc_gen,
++		rp_thread_generation, __ATOMIC_RELAXED);
+ }
 -#endif
--
+ 
 -static struct chunk *expand_heap(size_t n)
--{
++hidden int __rpmalloc_thread_is_live(void *tid)
+ {
 -	static int heap_lock[2];
 -	static void *end;
 -	void *p;
@@ -584,7 +584,8 @@ zero data errors, zero crashes and bounded memory growth.
 -	p = __expand_heap(&n);
 -	if (!p) {
 -		unlock(heap_lock);
--		return 0;
++	if (!tid)
+ 		return 0;
 -	}
 -
 -	/* If not just expanding existing space, we need to make a
@@ -595,12 +596,7 @@ zero data errors, zero crashes and bounded memory growth.
 -		p = (char *)p + SIZE_ALIGN;
 -		w = MEM_TO_CHUNK(p);
 -		w->psize = 0 | C_INUSE;
-+	struct pthread *self = __pthread_self();
-+	void *heap = self->rpmalloc_heap;
-+	if (!heap && rp_early_heap && self->tid == rp_main_tid) {
-+		heap = rp_early_heap;
-+		self->rpmalloc_heap = heap;
- 	}
+-	}
 -
 -	/* Record new heap end and fill in footer. */
 -	end = (char *)p + n;
@@ -632,11 +628,13 @@ zero data errors, zero crashes and bounded memory growth.
 -	}
 -	*n = (*n + OVERHEAD + SIZE_ALIGN - 1) & SIZE_MASK;
 -	return 0;
-+	return heap;
++	struct pthread *td = tid;
++	return __atomic_load_n(&td->rpmalloc_gen, __ATOMIC_RELAXED)
++		== rp_thread_generation;
  }
  
 -static void unbin(struct chunk *c, int i)
-+hidden void __rpmalloc_set_thread_heap(void *heap)
++hidden void __rpmalloc_thread_after_fork(void)
  {
 -	if (c->prev == c->next)
 -		a_and_64(&mal.binmap, ~(1ULL<<i));
@@ -661,19 +659,22 @@ zero data errors, zero crashes and bounded memory growth.
 -		unlock_bin(i);
 -	}
 -	return 0;
-+	struct pthread *self = __pthread_self();
-+	self->rpmalloc_heap = heap;
-+	if (heap && self == rp_init_self)
-+		rp_early_heap = heap;
++	rp_thread_generation++;
++	if (!rp_thread_generation)
++		rp_thread_generation = 1;
++	__rpmalloc_register_thread();
  }
  
 -static int alloc_rev(struct chunk *c)
 +/*
-+ * Thread exit: hand the thread's cached spans back to the global cache (or
-+ * unmap them) instead of stranding them.  __pthread_exit calls this after
-+ * running user TSD destructors so their allocations/frees still see the heap.
++ * musl port: the heap pointer is kept in struct pthread rather than a TLS
++ * variable (libc.so cannot have TLS: the loader calls malloc before libc
++ * TLS relocations are applied) or pthread TSD (key exhaustion must not
++ * break malloc).  Dynamic startup may relocate the main pthread struct
++ * when initial_tls is allocated; rp_early_heap bridges that window until
++ * the allocator constructor runs with the final thread pointer.
 + */
-+hidden void __rpmalloc_thread_cleanup(void)
++hidden void *__rpmalloc_get_thread_heap(void)
  {
 -	int i;
 -	size_t k;
@@ -686,14 +687,15 @@ zero data errors, zero crashes and bounded memory growth.
 -			return 1;
 -		}
 -		unlock_bin(i);
-+	void *heap = __pthread_self()->rpmalloc_heap;
-+	if (heap) {
-+		extern void __rpmalloc_thread_finalize(void *);
-+		__rpmalloc_thread_finalize(heap);
++	struct pthread *self = __pthread_self();
++	void *heap = self->rpmalloc_heap;
++	if (!heap && rp_early_heap && self->tid == rp_main_tid) {
++		heap = rp_early_heap;
++		self->rpmalloc_heap = heap;
  	}
 -	return 0;
- }
- 
+-}
+-
 -
 -/* pretrim - trims a chunk _prior_ to removing it from its bin.
 - * Must be called with i as the ideal bin for size n, j the bin
@@ -726,10 +728,11 @@ zero data errors, zero crashes and bounded memory growth.
 -	next->psize = n1-n;
 -	self->csize = n | C_INUSE;
 -	return 1;
--}
--
++	return heap;
+ }
+ 
 -static void trim(struct chunk *self, size_t n)
-+static int rp_register_atfork(void)
++hidden void __rpmalloc_set_thread_heap(void *heap)
  {
 -	size_t n1 = CHUNK_SIZE(self);
 -	struct chunk *next, *split;
@@ -745,65 +748,19 @@ zero data errors, zero crashes and bounded memory growth.
 -	self->csize = n | C_INUSE;
 -
 -	__bin_chunk(split);
-+	if (rp_atfork_done)
-+		return 0;
-+	if (__atomic_exchange_n(&rp_atfork_busy, 1, __ATOMIC_ACQ_REL))
-+		return -1;
-+	int ret = 0;
-+	if (!rp_atfork_done) {
-+		ret = pthread_atfork(__rpmalloc_fork_prepare, __rpmalloc_fork_parent,
-+			__rpmalloc_fork_child);
-+		if (!ret)
-+			rp_atfork_done = 1;
-+	}
-+	__atomic_store_n(&rp_atfork_busy, 0, __ATOMIC_RELEASE);
-+	return ret ? -1 : 0;
-+}
-+
-+static void
-+rp_init(void)
-+{
-+	rp_init_self = __pthread_self();
-+	rp_main_tid = rp_init_self->tid;
-+	rpmalloc_set_main_thread();
-+	/* Also initializes the calling (main) thread's heap. */
-+	rpmalloc_initialize();
-+	/* pthread_atfork calls malloc internally; by now the thread heap is
-+	 * set, so there is no recursive pthread_once initialization. */
-+	rp_register_atfork();
-+}
-+
-+/*
-+ * Called from rpmalloc's get_thread_heap() only when the current thread heap
-+ * pointer is NULL, i.e. at most once per thread.  pthread_once makes the
-+ * global initialization race-free under concurrent first allocations.
-+ */
-+void __rpmalloc_ensure_initialized(void)
-+{
-+	pthread_once(&rp_init_once, rp_init);
-+	if (!rp_atfork_done)
-+		rp_register_atfork();
-+	if (!__rpmalloc_get_thread_heap())
-+		rpmalloc_thread_initialize();
-+}
-+
-+/*
-+ * Finish bootstrap (including atfork registration) before main() runs.
-+ * ldso startup calls malloc even earlier; that path is single-threaded.
-+ */
-+static void __attribute__((constructor))
-+rp_early_init(void)
-+{
 +	struct pthread *self = __pthread_self();
-+	if (!self->rpmalloc_heap && rp_early_heap)
-+		self->rpmalloc_heap = rp_early_heap;
-+	__rpmalloc_ensure_initialized();
-+	rp_early_heap = 0;
-+	rp_register_atfork();
-+	rpmalloc_set_main_thread();
++	self->rpmalloc_heap = heap;
++	if (heap && self == rp_init_self)
++		rp_early_heap = heap;
  }
  
- void *malloc(size_t n)
+-void *malloc(size_t n)
++/*
++ * Thread exit: hand the thread's cached spans back to the global cache (or
++ * unmap them) instead of stranding them.  __pthread_exit calls this after
++ * running user TSD destructors so their allocations/frees still see the heap.
++ */
++hidden void __rpmalloc_thread_cleanup(void)
  {
 -	struct chunk *c;
 -	int i, j;
@@ -844,16 +801,83 @@ zero data errors, zero crashes and bounded memory growth.
 -			break;
 -		}
 -		unlock_bin(j);
--	}
--
++	void *heap = __pthread_self()->rpmalloc_heap;
++	if (heap) {
++		extern void __rpmalloc_thread_finalize(void *);
++		__rpmalloc_thread_finalize(heap);
+ 	}
++}
+ 
 -	/* Now patch up in case we over-allocated */
 -	trim(c, n);
 -
 -	return CHUNK_TO_MEM(c);
--}
--
++static int rp_register_atfork(void)
++{
++	if (rp_atfork_done)
++		return 0;
++	if (__atomic_exchange_n(&rp_atfork_busy, 1, __ATOMIC_ACQ_REL))
++		return -1;
++	int ret = 0;
++	if (!rp_atfork_done) {
++		ret = pthread_atfork(__rpmalloc_fork_prepare, __rpmalloc_fork_parent,
++			__rpmalloc_fork_child);
++		if (!ret)
++			rp_atfork_done = 1;
++	}
++	__atomic_store_n(&rp_atfork_busy, 0, __ATOMIC_RELEASE);
++	return ret ? -1 : 0;
++}
++
++static void
++rp_init(void)
++{
++	rp_init_self = __pthread_self();
++	rp_main_tid = rp_init_self->tid;
++	rp_thread_generation = 1;
++	__rpmalloc_register_thread();
++	rpmalloc_set_main_thread();
++	/* Also initializes the calling (main) thread's heap. */
++	rpmalloc_initialize();
++	/* pthread_atfork calls malloc internally; by now the thread heap is
++	 * set, so there is no recursive pthread_once initialization. */
++	rp_register_atfork();
++}
++
++/*
++ * Called from rpmalloc's get_thread_heap() only when the current thread heap
++ * pointer is NULL, i.e. at most once per thread.  pthread_once makes the
++ * global initialization race-free under concurrent first allocations.
++ */
++void __rpmalloc_ensure_initialized(void)
++{
++	pthread_once(&rp_init_once, rp_init);
++	if (!rp_atfork_done)
++		rp_register_atfork();
++	if (!__rpmalloc_get_thread_heap())
++		rpmalloc_thread_initialize();
++}
++
++/*
++ * Finish bootstrap (including atfork registration) before main() runs.
++ * ldso startup calls malloc even earlier; that path is single-threaded.
++ */
++static void __attribute__((constructor))
++rp_early_init(void)
++{
++	struct pthread *self = __pthread_self();
++	if (!self->rpmalloc_heap && rp_early_heap)
++		self->rpmalloc_heap = rp_early_heap;
++	__rpmalloc_ensure_initialized();
++	rp_early_heap = 0;
++	rp_register_atfork();
++	rpmalloc_set_main_thread();
++	__rpmalloc_register_thread();
+ }
+ 
 -static size_t mal0_clear(char *p, size_t pagesz, size_t n)
--{
++void *malloc(size_t n)
+ {
 -#ifdef __GNUC__
 -	typedef uint64_t __attribute__((__may_alias__)) T;
 -#else
@@ -1209,7 +1233,7 @@ zero data errors, zero crashes and bounded memory growth.
 -}
 --- a/src/malloc/rpmalloc.c
 +++ b/src/malloc/rpmalloc.c
-@@ -0,0 +1,3729 @@
+@@ -0,0 +1,3744 @@
 +/* rpmalloc.c  -  Memory allocator  -  Public Domain  -  2016-2020 Mattias Jansson
 + *
 + * This library provides a cross-platform lock free thread caching malloc implementation in C11.
@@ -1448,6 +1472,7 @@ zero data errors, zero crashes and bounded memory growth.
 +static FORCEINLINE void    atomic_store_ptr_release(atomicptr_t* dst, void* val) { *dst = val; }
 +static FORCEINLINE void*   atomic_exchange_ptr_acquire(atomicptr_t* dst, void* val) { return (void*)InterlockedExchangePointer((void* volatile*)dst, val); }
 +static FORCEINLINE int     atomic_cas_ptr(atomicptr_t* dst, void* val, void* ref) { return (InterlockedCompareExchangePointer((void* volatile*)dst, val, ref) == ref) ? 1 : 0; }
++static FORCEINLINE int     atomic_cas_ptr_acquire(atomicptr_t* dst, void* val, void* ref) { return (InterlockedCompareExchangePointer((void* volatile*)dst, val, ref) == ref) ? 1 : 0; }
 +
 +#define EXPECTED(x) (x)
 +#define UNEXPECTED(x) (x)
@@ -1477,6 +1502,7 @@ zero data errors, zero crashes and bounded memory growth.
 +static FORCEINLINE void    atomic_store_ptr_release(atomicptr_t* dst, void* val) { atomic_store_explicit(dst, val, memory_order_release); }
 +static FORCEINLINE void*   atomic_exchange_ptr_acquire(atomicptr_t* dst, void* val) { return atomic_exchange_explicit(dst, val, memory_order_acquire); }
 +static FORCEINLINE int     atomic_cas_ptr(atomicptr_t* dst, void* val, void* ref) { return atomic_compare_exchange_weak_explicit(dst, &ref, val, memory_order_relaxed, memory_order_relaxed); }
++static FORCEINLINE int     atomic_cas_ptr_acquire(atomicptr_t* dst, void* val, void* ref) { return atomic_compare_exchange_weak_explicit(dst, &ref, val, memory_order_acquire, memory_order_relaxed); }
 +
 +#define EXPECTED(x) __builtin_expect((x), 1)
 +#define UNEXPECTED(x) __builtin_expect((x), 0)
@@ -1942,6 +1968,9 @@ zero data errors, zero crashes and bounded memory growth.
 +extern void* __rpmalloc_get_thread_heap(void);
 +extern void __rpmalloc_set_thread_heap(void*);
 +extern void* __rpmalloc_get_thread_id(void);
++extern void __rpmalloc_register_thread(void);
++extern int __rpmalloc_thread_is_live(void*);
++extern void __rpmalloc_thread_after_fork(void);
 +
 +static inline heap_t*
 +get_thread_heap_raw(void) {
@@ -2016,31 +2045,35 @@ zero data errors, zero crashes and bounded memory growth.
 +}
 +
 +/*
-+ * musl port: bounded acquisition of the per-span deferred free list lock.
-+ * If a thread is cut off by fork() while holding INVALID_POINTER, the child
-+ * would otherwise spin forever.  Bail out after a bounded number of spins;
-+ * callers drop that one pending free (bounded leak, never a deadlock/crash).
++ * musl port: per-span deferred free list lock.
++ *
++ * Unlocked values are aligned list-head pointers (low bit 0).  While held the
++ * field contains (owner_thread_id | 1); the owner identity lets a fork child
++ * distinguish a lock whose owner vanished during fork from a live owner and
++ * steal only the former, without ever clearing a live thread's lock.
 + */
 +static inline void*
 +_rpmalloc_deferred_lock(span_t* span) {
-+	/* musl port: in normal execution a holder always makes progress; only a
-+	 * fork child can inherit a lock whose owner vanished.  Spin without a
-+	 * bound normally so contention never drops frees, and use a bounded wait
-+	 * only after fork to break genuinely stranded locks. */
-+	if (!_rpmalloc_fork_child_locks) {
-+		void* v;
-+		do {
-+			v = atomic_exchange_ptr_acquire(&span->free_list_deferred, INVALID_POINTER);
-+		} while (v == INVALID_POINTER);
-+		return v;
-+	}
-+	for (unsigned i = 0; i < 4096; ++i) {
-+		void* v = atomic_exchange_ptr_acquire(&span->free_list_deferred, INVALID_POINTER);
-+		if (v != INVALID_POINTER)
-+			return v;
++	if (_rpmalloc_fork_child_locks)
++		__rpmalloc_register_thread();
++	void* locked = (void*)(get_thread_id() | 1);
++	for (;;) {
++		void* v = atomic_load_ptr(&span->free_list_deferred);
++		if (!((uintptr_t)v & 1)) {
++			if (atomic_cas_ptr_acquire(&span->free_list_deferred, locked, v))
++				return v;
++			continue;
++		}
++		if (_rpmalloc_fork_child_locks) {
++			void* owner = (void*)((uintptr_t)v & ~(uintptr_t)1);
++			if (!__rpmalloc_thread_is_live(owner)) {
++				if (atomic_cas_ptr_acquire(&span->free_list_deferred, locked, v))
++					return INVALID_POINTER;
++				continue;
++			}
++		}
 +		_rpmalloc_spin();
 +	}
-+	return INVALID_POINTER;
 +}
 +
 +#if defined(_WIN32) && (!defined(BUILD_DYNAMIC_LINK) || !BUILD_DYNAMIC_LINK)
@@ -4267,20 +4300,24 @@ zero data errors, zero crashes and bounded memory growth.
 +}
 +
 +/*
-+ * musl port: fork() may cut off a thread while it is linking a span into a
-+ * heap's deferred-free list, leaving the list's next pointers half written.
-+ * Never walk those lists in the child.  The heap array itself is protected by
-+ * _memory_global_lock, which the atfork prepare handler holds, so it is safe
-+ * to iterate.  Dropping the deferred lists costs at most a bounded amount of
-+ * memory in the (usually short-lived) child.
++ * musl port: after fork() only the calling thread survives.  Heaps owned by
++ * vanished threads are moved to the orphan list so later threads can reuse
++ * them; deferred span lists are preserved (their atomic chain is complete at
++ * every successful CAS) and stale per-span locks are handled by owner
++ * liveness checks in _rpmalloc_deferred_lock().
 + */
 +static void
 +_rpmalloc_fork_child_repair(void) {
++	heap_t* current_heap = get_thread_heap_raw();
 +	for (size_t list_idx = 0; list_idx < HEAP_ARRAY_SIZE; ++list_idx) {
 +		heap_t* heap = _memory_heaps[list_idx];
 +		while (heap) {
-+			atomic_store_ptr_release(&heap->span_free_deferred, 0);
-+			heap = heap->next_heap;
++			heap_t* next = heap->next_heap;
++			if (heap != current_heap &&
++			    heap->owner_thread != (uintptr_t)-1) {
++				_rpmalloc_heap_orphan(heap, 0);
++			}
++			heap = next;
 +		}
 +	}
 +}
@@ -4291,6 +4328,7 @@ zero data errors, zero crashes and bounded memory growth.
 +	 * simply drop every lock that other, now gone, threads might hold. */
 +	_rpmalloc_fork_child_locks = 1;
 +	__rpmalloc_fork_parent();
++	__rpmalloc_thread_after_fork();
 +	_rpmalloc_fork_child_repair();
 +	/* Belt and braces: the once-control is done in the parent, so this is
 +	 * cheap and guarantees the surviving thread owns a heap. */
@@ -4339,6 +4377,7 @@ zero data errors, zero crashes and bounded memory growth.
 +#endif
 +
 +	_rpmalloc_initialized = 0;
++	_rpmalloc_fork_child_locks = 0;
 +}
 +
 +//! Initialize thread, assign heap
