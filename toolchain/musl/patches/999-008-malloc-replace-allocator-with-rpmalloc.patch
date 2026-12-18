@@ -73,7 +73,7 @@ zero data errors, zero crashes and bounded memory growth.
  src/malloc/aligned_alloc.c      |    7 -
  src/malloc/expand_heap.c        |   71 -
  src/malloc/lite_malloc.c        |   59 -
- src/malloc/malloc.c             |  641 +---
+ src/malloc/malloc.c             |  723 +----
  src/malloc/malloc_usable_size.c |    9 -
  src/malloc/memalign.c           |   54 -
  src/malloc/posix_memalign.c     |   12 -
@@ -81,7 +81,7 @@ zero data errors, zero crashes and bounded memory growth.
  src/malloc/rpmalloc.h           |  365 ++
  src/malloc/rpmalloc_config.h    |   67 +
  src/malloc/stdatomic.h          |   44 +
- 13 files changed, 4379 insertions(+), 760 deletions(-)
+ 13 files changed, 4423 insertions(+), 798 deletions(-)
  delete mode 100644 src/malloc/aligned_alloc.c
  delete mode 100644 src/malloc/expand_heap.c
  delete mode 100644 src/malloc/lite_malloc.c
@@ -359,7 +359,7 @@ zero data errors, zero crashes and bounded memory growth.
 -weak_alias(__simple_calloc, calloc);
 --- a/src/malloc/malloc.c
 +++ b/src/malloc/malloc.c
-@@ -1,351 +1,127 @@
+@@ -1,548 +1,201 @@
 +/*
 + * musl 1.1.24 standard malloc entry points, backed by rpmalloc 1.4.4.
 + *
@@ -385,9 +385,7 @@ zero data errors, zero crashes and bounded memory growth.
 -#include "atomic.h"
 -#include "pthread_impl.h"
  #include "malloc_impl.h"
-+#include "rpmalloc.h"
-+#include "rpmalloc_config.h"
- 
+-
 -#if defined(__GNUC__) && defined(__PIC__)
 -#define inline inline __attribute__((always_inline))
 -#endif
@@ -398,110 +396,43 @@ zero data errors, zero crashes and bounded memory growth.
 -	volatile int free_lock[2];
 -} mal;
 -
++#include "rpmalloc.h"
++#include "rpmalloc_config.h"
++
 +/* dynlink checks this to decide whether malloc has been interposed.  We are
 + * the built-in implementation, so it stays zero. */
  int __malloc_replaced;
  
 -/* Synchronization tools */
-+/* Declared in rpmalloc.c; the upstream public header omits it. */
-+extern void rpmalloc_set_main_thread(void);
- 
+-
 -static inline void lock(volatile int *lk)
-+static pthread_once_t rp_init_once = PTHREAD_ONCE_INIT;
-+static pthread_key_t rp_heap_key;
-+static volatile int rp_heap_key_ready;
-+
-+/*
-+ * musl port: the thread heap pointer is kept in pthread TSD rather than a
-+ * TLS variable.  libc.so must not have a TLS block of its own (see the comment
-+ * in rpmalloc.c): the dynamic linker calls malloc before TLS relocations for
-+ * the loader itself are applied.  pthread TSD is available as soon as the
-+ * early thread pointer is set up in __dls2b.
-+ */
-+void *__rpmalloc_get_thread_heap(void)
- {
+-{
 -	if (libc.threads_minus_1)
 -		while(a_swap(lk, 1)) __wait(lk, lk+1, 1, 1);
-+	return rp_heap_key_ready ? pthread_getspecific(rp_heap_key) : 0;
- }
- 
+-}
+-
 -static inline void unlock(volatile int *lk)
-+void __rpmalloc_set_thread_heap(void *heap)
- {
+-{
 -	if (lk[0]) {
 -		a_store(lk, 0);
 -		if (lk[1]) __wake(lk, 1, 1);
-+	if (rp_heap_key_ready)
-+		pthread_setspecific(rp_heap_key, heap);
-+}
-+
-+/*
-+ * Thread exit: hand the thread's cached spans back to the global cache (or
-+ * unmap them) instead of stranding them until process exit.  Without this,
-+ * short-lived threads would make resident memory grow without bound.
-+ * The TSD value IS the heap pointer, so a non-NULL value registers the
-+ * destructor automatically.
-+ */
-+static void
-+rp_thread_destructor(void *arg)
-+{
-+	/*
-+	 * musl zeroes the TSD slot before calling the destructor, so pass the
-+	 * heap pointer explicitly instead of relying on get_thread_heap_raw().
-+	 */
-+	if (arg) {
-+		extern void __rpmalloc_thread_finalize(void*);
-+		__rpmalloc_thread_finalize(arg);
- 	}
- }
- 
+-	}
+-}
+-
 -static inline void lock_bin(int i)
-+static void
-+rp_init(void)
- {
+-{
 -	lock(mal.bins[i].lock);
 -	if (!mal.bins[i].head)
 -		mal.bins[i].head = mal.bins[i].tail = BIN_TO_CHUNK(i);
-+	/* The key must exist before rpmalloc_initialize() assigns a heap to
-+	 * this thread.  pthread_key_create does not allocate through malloc. */
-+	if (pthread_key_create(&rp_heap_key, rp_thread_destructor))
-+		return;
-+	rp_heap_key_ready = 1;
-+	rpmalloc_set_main_thread();
-+	/* Also initializes the calling (main) thread's heap (sets TSD). */
-+	rpmalloc_initialize();
-+	/* pthread_atfork calls malloc internally; by now get_thread_heap_raw()
-+	 * is non-NULL, so there is no recursive pthread_once initialization. */
-+	pthread_atfork(__rpmalloc_fork_prepare, __rpmalloc_fork_parent,
-+		__rpmalloc_fork_child);
- }
- 
+-}
+-
 -static inline void unlock_bin(int i)
-+/*
-+ * Called from rpmalloc's get_thread_heap() only when the TSD heap pointer is
-+ * NULL, i.e. at most once per thread.  pthread_once makes the global
-+ * initialization race-free under concurrent first allocations.
-+ */
-+void __rpmalloc_ensure_initialized(void)
- {
+-{
 -	unlock(mal.bins[i].lock);
-+	pthread_once(&rp_init_once, rp_init);
-+	if (!__rpmalloc_get_thread_heap())
-+		rpmalloc_thread_initialize();
- }
- 
+-}
+-
 -static int first_set(uint64_t x)
-+/*
-+ * musl port: finish the bootstrap (including atfork registration) before
-+ * main() runs.  Otherwise a fork() racing with the very first malloc() on
-+ * another thread could happen before the atfork handlers exist, and the
-+ * child would inherit a half-initialized pthread_once control with no
-+ * owner thread.  ldso startup calls malloc even earlier; that path is
-+ * single-threaded by construction.
-+ */
-+static void __attribute__((constructor))
-+rp_early_init(void)
- {
+-{
 -#if 1
 -	return a_ctz_64(x);
 -#else
@@ -632,9 +563,161 @@ zero data errors, zero crashes and bounded memory growth.
 -		}
 -	}
 -	*n = (*n + OVERHEAD + SIZE_ALIGN - 1) & SIZE_MASK;
--	return 0;
--}
--
++/* Declared in rpmalloc.c; the upstream public header omits it. */
++extern void rpmalloc_set_main_thread(void);
++
++static pthread_once_t rp_init_once = PTHREAD_ONCE_INIT;
++static pthread_key_t rp_heap_key;
++static volatile int rp_heap_key_ready;
++
++/*
++ * musl port: the thread heap pointer is kept in pthread TSD rather than a
++ * TLS variable.  libc.so must not have a TLS block of its own (see the comment
++ * in rpmalloc.c): the dynamic linker calls malloc before TLS relocations for
++ * the loader itself are applied.  pthread TSD is available as soon as the
++ * early thread pointer is set up in __dls2b.
++ */
++void *__rpmalloc_get_thread_heap(void)
++{
++	return rp_heap_key_ready ? pthread_getspecific(rp_heap_key) : 0;
++}
++
++void __rpmalloc_set_thread_heap(void *heap)
++{
++	if (rp_heap_key_ready)
++		pthread_setspecific(rp_heap_key, heap);
++}
++
++/*
++ * Thread exit: hand the thread's cached spans back to the global cache (or
++ * unmap them) instead of stranding them until process exit.  Without this,
++ * short-lived threads would make resident memory grow without bound.
++ * The TSD value IS the heap pointer, so a non-NULL value registers the
++ * destructor automatically.
++ */
++static void
++rp_thread_destructor(void *arg)
++{
++	/*
++	 * musl zeroes the TSD slot before calling the destructor, so pass the
++	 * heap pointer explicitly instead of relying on get_thread_heap_raw().
++	 */
++	if (arg) {
++		extern void __rpmalloc_thread_finalize(void*);
++		__rpmalloc_thread_finalize(arg);
++	}
++}
++
++static void
++rp_init(void)
++{
++	/* The key must exist before rpmalloc_initialize() assigns a heap to
++	 * this thread.  pthread_key_create does not allocate through malloc. */
++	if (pthread_key_create(&rp_heap_key, rp_thread_destructor))
++		return;
++	rp_heap_key_ready = 1;
++	rpmalloc_set_main_thread();
++	/* Also initializes the calling (main) thread's heap (sets TSD). */
++	rpmalloc_initialize();
++	/* pthread_atfork calls malloc internally; by now get_thread_heap_raw()
++	 * is non-NULL, so there is no recursive pthread_once initialization. */
++	pthread_atfork(__rpmalloc_fork_prepare, __rpmalloc_fork_parent,
++		__rpmalloc_fork_child);
++}
++
++/*
++ * Called from rpmalloc's get_thread_heap() only when the TSD heap pointer is
++ * NULL, i.e. at most once per thread.  pthread_once makes the global
++ * initialization race-free under concurrent first allocations.
++ */
++void __rpmalloc_ensure_initialized(void)
++{
++	pthread_once(&rp_init_once, rp_init);
++	if (!__rpmalloc_get_thread_heap())
++		rpmalloc_thread_initialize();
++}
++
++/*
++ * musl port: finish the bootstrap (including atfork registration) before
++ * main() runs.  Otherwise a fork() racing with the very first malloc() on
++ * another thread could happen before the atfork handlers exist, and the
++ * child would inherit a half-initialized pthread_once control with no
++ * owner thread.  ldso startup calls malloc even earlier; that path is
++ * single-threaded by construction.
++ */
++static void __attribute__((constructor))
++rp_early_init(void)
++{
++	__rpmalloc_ensure_initialized();
++}
++
++void *malloc(size_t n)
++{
++	/* POSIX: on failure malloc returns NULL with errno=ENOMEM.  rpmalloc's
++	 * own VALIDATE_ARGS check returns EINVAL; normalize it at the boundary. */
++	if (n >= RPMALLOC_MAX_ALLOC_SIZE) {
++		errno = ENOMEM;
++		return 0;
++	}
++	return rpmalloc(n);
++}
++
++void *calloc(size_t m, size_t n)
++{
++	size_t total;
++	if (n && m > (size_t)-1/n) {
++		errno = ENOMEM;
++		return 0;
++	}
++	total = m * n;
++	if (total >= RPMALLOC_MAX_ALLOC_SIZE) {
++		errno = ENOMEM;
++		return 0;
++	}
++	return rpcalloc(m, n);
++}
++
++void *realloc(void *p, size_t n)
++{
++	/* musl port / POSIX conformance: upstream rprealloc returns the ORIGINAL
++	 * pointer (non-NULL) with errno=EINVAL when size exceeds MAX_ALLOC_SIZE.
++	 * A caller would treat that as success and write past the old block.
++	 * A failed realloc must return NULL and leave the original block intact. */
++	if (n >= RPMALLOC_MAX_ALLOC_SIZE) {
++		errno = ENOMEM;
++		return 0;
++	}
++	return rprealloc(p, n);
++}
++
++void free(void *p)
++{
++	rpfree(p);
++}
++
++void *aligned_alloc(size_t align, size_t len)
++{
++	return rpaligned_alloc(align, len);
++}
++
++hidden void *__memalign(size_t align, size_t len)
++{
++	return rpaligned_alloc(align, len);
++}
++
++weak_alias(__memalign, memalign);
++
++int posix_memalign(void **res, size_t align, size_t len)
++{
++	if (!res) return EINVAL;
++	if (align < sizeof(void *) || (align & -align) != align)
++		return EINVAL;
++	void *mem = rpaligned_alloc(align, len);
++	if (!mem) return ENOMEM;
++	*res = mem;
+ 	return 0;
+ }
+ 
 -static void unbin(struct chunk *c, int i)
 -{
 -	if (c->prev == c->next)
@@ -729,11 +812,10 @@ zero data errors, zero crashes and bounded memory growth.
 -	self->csize = n | C_INUSE;
 -
 -	__bin_chunk(split);
-+	__rpmalloc_ensure_initialized();
- }
- 
- void *malloc(size_t n)
- {
+-}
+-
+-void *malloc(size_t n)
+-{
 -	struct chunk *c;
 -	int i, j;
 -
@@ -748,12 +830,7 @@ zero data errors, zero crashes and bounded memory growth.
 -		c->csize = len - (SIZE_ALIGN - OVERHEAD);
 -		c->psize = SIZE_ALIGN - OVERHEAD;
 -		return CHUNK_TO_MEM(c);
-+	/* POSIX: on failure malloc returns NULL with errno=ENOMEM.  rpmalloc's
-+	 * own VALIDATE_ARGS check returns EINVAL; normalize it at the boundary. */
-+	if (n >= RPMALLOC_MAX_ALLOC_SIZE) {
-+		errno = ENOMEM;
-+		return 0;
- 	}
+-	}
 -
 -	i = bin_index_up(n);
 -	for (;;) {
@@ -802,14 +879,14 @@ zero data errors, zero crashes and bounded memory growth.
 -		        if (((T *)pp)[-1] | ((T *)pp)[-2])
 -				break;
 -	}
-+	return rpmalloc(n);
- }
- 
- void *calloc(size_t m, size_t n)
-@@ -354,195 +130,66 @@
- 		errno = ENOMEM;
- 		return 0;
- 	}
+-}
+-
+-void *calloc(size_t m, size_t n)
+-{
+-	if (n && m > (size_t)-1/n) {
+-		errno = ENOMEM;
+-		return 0;
+-	}
 -	n *= m;
 -	void *p = malloc(n);
 -	if (!p) return p;
@@ -820,11 +897,10 @@ zero data errors, zero crashes and bounded memory growth.
 -			n = mal0_clear(p, PAGE_SIZE, n);
 -	}
 -	return memset(p, 0, n);
-+	return rpcalloc(m, n);
- }
- 
- void *realloc(void *p, size_t n)
- {
+-}
+-
+-void *realloc(void *p, size_t n)
+-{
 -	struct chunk *self, *next;
 -	size_t n0, n1;
 -	void *new;
@@ -855,14 +931,7 @@ zero data errors, zero crashes and bounded memory growth.
 -		self = (void *)(base + extra);
 -		self->csize = newlen - extra;
 -		return CHUNK_TO_MEM(self);
-+	/* musl port / POSIX conformance: upstream rprealloc returns the ORIGINAL
-+	 * pointer (non-NULL) with errno=EINVAL when size exceeds MAX_ALLOC_SIZE.
-+	 * A caller would treat that as success and write past the old block.
-+	 * A failed realloc must return NULL and leave the original block intact. */
-+	if (n >= RPMALLOC_MAX_ALLOC_SIZE) {
-+		errno = ENOMEM;
-+		return 0;
- 	}
+-	}
 -
 -	next = NEXT_CHUNK(self);
 -
@@ -978,11 +1047,10 @@ zero data errors, zero crashes and bounded memory growth.
 -	/* Crash on double free */
 -	if (extra & 1) a_crash();
 -	__munmap(base, len);
-+	return rprealloc(p, n);
- }
- 
- void free(void *p)
- {
+-}
+-
+-void free(void *p)
+-{
 -	if (!p) return;
 -
 -	struct chunk *self = MEM_TO_CHUNK(p);
@@ -991,32 +1059,8 @@ zero data errors, zero crashes and bounded memory growth.
 -		unmap_chunk(self);
 -	else
 -		__bin_chunk(self);
-+	rpfree(p);
- }
- 
-+void *aligned_alloc(size_t align, size_t len)
-+{
-+	return rpaligned_alloc(align, len);
-+}
-+
-+hidden void *__memalign(size_t align, size_t len)
-+{
-+	return rpaligned_alloc(align, len);
-+}
-+
-+weak_alias(__memalign, memalign);
-+
-+int posix_memalign(void **res, size_t align, size_t len)
-+{
-+	if (!res) return EINVAL;
-+	if (align < sizeof(void *) || (align & -align) != align)
-+		return EINVAL;
-+	void *mem = rpaligned_alloc(align, len);
-+	if (!mem) return ENOMEM;
-+	*res = mem;
-+	return 0;
-+}
-+
+-}
+-
 +size_t malloc_usable_size(void *p)
 +{
 +	return rpmalloc_usable_size(p);
@@ -1048,9 +1092,10 @@ zero data errors, zero crashes and bounded memory growth.
 -	c->psize = n->csize = C_INUSE;
 -	c->csize = n->psize = C_INUSE | (end-start);
 -	__bin_chunk(c);
+-}
 +	(void)start;
 +	(void)end;
- }
++}
 --- a/src/malloc/malloc_usable_size.c
 +++ /dev/null
 @@ -1,9 +0,0 @@
