@@ -77,11 +77,11 @@ zero data errors, zero crashes and bounded memory growth.
  src/malloc/malloc_usable_size.c |    9 -
  src/malloc/memalign.c           |   54 -
  src/malloc/posix_memalign.c     |   12 -
- src/malloc/rpmalloc.c           | 3709 ++++++++++++++++++++++++++++
+ src/malloc/rpmalloc.c           | 3715 ++++++++++++++++++++++++++++
  src/malloc/rpmalloc.h           |  365 ++
  src/malloc/rpmalloc_config.h    |   67 +
  src/malloc/stdatomic.h          |   44 +
- 13 files changed, 4373 insertions(+), 760 deletions(-)
+ 13 files changed, 4379 insertions(+), 760 deletions(-)
  delete mode 100644 src/malloc/aligned_alloc.c
  delete mode 100644 src/malloc/expand_heap.c
  delete mode 100644 src/malloc/lite_malloc.c
@@ -1137,7 +1137,7 @@ zero data errors, zero crashes and bounded memory growth.
 -}
 --- /dev/null
 +++ b/src/malloc/rpmalloc.c
-@@ -0,0 +1,3709 @@
+@@ -0,0 +1,3715 @@
 +/* rpmalloc.c  -  Memory allocator  -  Public Domain  -  2016-2020 Mattias Jansson
 + *
 + * This library provides a cross-platform lock free thread caching malloc implementation in C11.
@@ -3467,19 +3467,25 @@ zero data errors, zero crashes and bounded memory growth.
 +
 +static void*
 +_rpmalloc_aligned_allocate(heap_t* heap, size_t alignment, size_t size) {
-+	if (alignment <= SMALL_GRANULARITY)
-+		return _rpmalloc_allocate(heap, size);
-+
 +#if ENABLE_VALIDATE_ARGS
-+	if ((size + alignment) < size) {
-+		errno = EINVAL;
-+		return 0;
-+	}
++	/* musl port: validate before the small-alignment fast path so invalid
++	 * alignments are rejected and oversized requests cannot wrap. */
 +	if (alignment & (alignment - 1)) {
 +		errno = EINVAL;
 +		return 0;
 +	}
++	if (size >= MAX_ALLOC_SIZE) {
++		errno = ENOMEM;
++		return 0;
++	}
++	if ((size + alignment) < size) {
++		errno = ENOMEM;
++		return 0;
++	}
 +#endif
++
++	if (alignment <= SMALL_GRANULARITY)
++		return _rpmalloc_allocate(heap, size);
 +
 +	if ((alignment <= SPAN_HEADER_SIZE) && (size < _memory_medium_size_limit)) {
 +		// If alignment is less or equal to span header size (which is power of two),
