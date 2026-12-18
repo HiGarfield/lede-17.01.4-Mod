@@ -1186,7 +1186,7 @@ zero data errors, zero crashes and bounded memory growth.
 -}
 --- /dev/null
 +++ b/src/malloc/rpmalloc.c
-@@ -0,0 +1,3745 @@
+@@ -0,0 +1,3761 @@
 +/* rpmalloc.c  -  Memory allocator  -  Public Domain  -  2016-2020 Mattias Jansson
 + *
 + * This library provides a cross-platform lock free thread caching malloc implementation in C11.
@@ -4469,6 +4469,14 @@ zero data errors, zero crashes and bounded memory growth.
 +rpaligned_realloc(void* ptr, size_t alignment, size_t size, size_t oldsize,
 +                  unsigned int flags) {
 +#if ENABLE_VALIDATE_ARGS
++	if (alignment & (alignment - 1)) {
++		errno = EINVAL;
++		return 0;
++	}
++	if (size >= MAX_ALLOC_SIZE) {
++		errno = ENOMEM;
++		return 0;
++	}
 +	if ((size + alignment < size) || (alignment > _memory_page_size)) {
 +		errno = EINVAL;
 +		return 0;
@@ -4832,6 +4840,14 @@ zero data errors, zero crashes and bounded memory growth.
 +extern inline RPMALLOC_ALLOCATOR void*
 +rpmalloc_heap_aligned_realloc(rpmalloc_heap_t* heap, void* ptr, size_t alignment, size_t size, unsigned int flags) {
 +#if ENABLE_VALIDATE_ARGS
++	if (alignment & (alignment - 1)) {
++		errno = EINVAL;
++		return 0;
++	}
++	if (size >= MAX_ALLOC_SIZE) {
++		errno = ENOMEM;
++		return 0;
++	}
 +	if ((size + alignment < size) || (alignment > _memory_page_size)) {
 +		errno = EINVAL;
 +		return 0;
