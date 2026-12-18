@@ -500,7 +500,7 @@
 +#endif /* sys/asm.h */
 --- /dev/null
 +++ b/include/sys/fpregdef.h
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,118 @@
 +/* Copyright (C) 1991-2015 Free Software Foundation, Inc.
 +   This file is part of the GNU C Library.
 +
@@ -520,6 +520,8 @@
 +
 +#ifndef _SYS_FPREGDEF_H
 +#define _SYS_FPREGDEF_H
++
++#include <sys/sgidefs.h>
 +
 +/* Commonalities first, individualities next...  */
 +
