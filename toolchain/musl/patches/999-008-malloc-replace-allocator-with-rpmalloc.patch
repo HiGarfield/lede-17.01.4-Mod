@@ -77,11 +77,11 @@ zero data errors, zero crashes and bounded memory growth.
  src/malloc/malloc_usable_size.c |    9 -
  src/malloc/memalign.c           |   54 -
  src/malloc/posix_memalign.c     |   12 -
- src/malloc/rpmalloc.c           | 3715 ++++++++++++++++++++++++++++
+ src/malloc/rpmalloc.c           | 3723 ++++++++++++++++++++++++++++
  src/malloc/rpmalloc.h           |  365 ++
  src/malloc/rpmalloc_config.h    |   67 +
  src/malloc/stdatomic.h          |   44 +
- 13 files changed, 4423 insertions(+), 798 deletions(-)
+ 13 files changed, 4431 insertions(+), 798 deletions(-)
  delete mode 100644 src/malloc/aligned_alloc.c
  delete mode 100644 src/malloc/expand_heap.c
  delete mode 100644 src/malloc/lite_malloc.c
@@ -1182,7 +1182,7 @@ zero data errors, zero crashes and bounded memory growth.
 -}
 --- /dev/null
 +++ b/src/malloc/rpmalloc.c
-@@ -0,0 +1,3715 @@
+@@ -0,0 +1,3723 @@
 +/* rpmalloc.c  -  Memory allocator  -  Public Domain  -  2016-2020 Mattias Jansson
 + *
 + * This library provides a cross-platform lock free thread caching malloc implementation in C11.
@@ -2666,6 +2666,7 @@ zero data errors, zero crashes and bounded memory growth.
 +		span_t* current_span = span[insert_count++];
 +		current_span->next = cache->overflow;
 +		cache->overflow = current_span;
++		atomic_add32(&_memory_global_cached_spans, (int32_t)span_count);
 +	}
 +	atomic_store32_release(&cache->lock, 0);
 +
@@ -2703,11 +2704,15 @@ zero data errors, zero crashes and bounded memory growth.
 +		}
 +
 +		if (keep) {
++			size_t overflow_count = 1;
 +			span_t* tail = keep;
-+			while (tail->next)
++			while (tail->next) {
++				++overflow_count;
 +				tail = tail->next;
++			}
 +			tail->next = cache->overflow;
 +			cache->overflow = keep;
++			atomic_add32(&_memory_global_cached_spans, (int32_t)(overflow_count * span_count));
 +		}
 +
 +		atomic_store32_release(&cache->lock, 0);
@@ -4192,6 +4197,9 @@ zero data errors, zero crashes and bounded memory growth.
 +	_huge_pages_peak = 0;
 +#endif
 +	memset(_memory_heaps, 0, sizeof(_memory_heaps));
++#if ENABLE_GLOBAL_CACHE
++	atomic_store32(&_memory_global_cached_spans, 0);
++#endif
 +	atomic_store32_release(&_memory_global_lock, 0);
 +
 +	//Initialize this thread
