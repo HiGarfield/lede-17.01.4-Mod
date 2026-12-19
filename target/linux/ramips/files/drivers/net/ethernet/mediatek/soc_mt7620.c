@@ -262,9 +262,29 @@ static void mt7620_port_init_locked(struct fe_priv *priv,
 		return;
 	}
 
-	phy_mode = of_get_phy_mode(np);
+	/* phy_ralink is a module-wide singleton and ndo_init can run more
+	 * than once for a netdev. Drop a reference held by a previous
+	 * parse before overwriting the slot, otherwise it leaks (and the
+	 * slot keeps pointing at the old node while phy[] describes a
+	 * different PHY).
+	 */
+	phy_np = of_parse_phandle(np, "phy-handle", 0);
+	of_node_put(priv->phy->phy_node[id]);
+	priv->phy->phy_node[id] = phy_np;
+	if (!priv->phy->phy_node[id] && !priv->phy->phy_fixed[id])
+		return;
+
+	/* Resolve the mode for both port and PHY nodes; parsing the PHY
+	 * handle before the mode switch keeps a PHY reference usable
+	 * when the mode comes from the PHY or ethernet node instead of
+	 * the port node.
+	 */
+	phy_mode = fe_get_phy_mode(priv, priv->phy->phy_node[id], np);
 	switch (phy_mode) {
 	case PHY_INTERFACE_MODE_RGMII:
+	case PHY_INTERFACE_MODE_RGMII_ID:
+	case PHY_INTERFACE_MODE_RGMII_RXID:
+	case PHY_INTERFACE_MODE_RGMII_TXID:
 		mask = 0;
 		break;
 	case PHY_INTERFACE_MODE_MII:
@@ -276,6 +296,10 @@ static void mt7620_port_init_locked(struct fe_priv *priv,
 	default:
 		if (!priv->phy->phy_fixed[id]) {
 			dev_err(priv->dev, "port %d - invalid phy mode\n", id);
+			if (priv->phy->phy_node[id]) {
+				of_node_put(priv->phy->phy_node[id]);
+				priv->phy->phy_node[id] = NULL;
+			}
 			return;
 		}
 		/* a fixed link does not need a phy-mode to talk to its
@@ -288,18 +312,6 @@ static void mt7620_port_init_locked(struct fe_priv *priv,
 		mask = 0;
 		break;
 	}
-
-	/* phy_ralink is a module-wide singleton and ndo_init can run more
-	 * than once for a netdev. Drop a reference held by a previous
-	 * parse before overwriting the slot, otherwise it leaks (and the
-	 * slot keeps pointing at the old node while phy[] describes a
-	 * different PHY).
-	 */
-	phy_np = of_parse_phandle(np, "phy-handle", 0);
-	of_node_put(priv->phy->phy_node[id]);
-	priv->phy->phy_node[id] = phy_np;
-	if (!priv->phy->phy_node[id] && !priv->phy->phy_fixed[id])
-		return;
 
 	/* atomic rmw: a manual read-modify-write of CFG1 races the other
 	 * drivers touching this shared register

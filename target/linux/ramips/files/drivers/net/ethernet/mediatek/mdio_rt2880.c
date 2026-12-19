@@ -288,48 +288,6 @@ void rt2880_port_init(struct fe_priv *priv, struct device_node *np)
 		return;
 	}
 
-	phy_mode = of_get_phy_mode(np);
-	switch (phy_mode) {
-	case PHY_INTERFACE_MODE_RGMII:
-		break;
-	case PHY_INTERFACE_MODE_MII:
-		break;
-	case PHY_INTERFACE_MODE_RMII:
-		break;
-	default:
-		/* A negative of_get_phy_mode() means the port node carries
-		 * no phy-mode/phy-connection-type property at all. On these
-		 * SoCs that is a VALID board description, not a rejected
-		 * link: rt2880.dtsi and rt3883.dtsi put only "reg" on
-		 * port@0, and boards such as V11ST-FE add neither a
-		 * fixed-link nor a phy-handle while their mdio-bus stays
-		 * disabled. The FE MAC is wired straight to an external
-		 * switch, and fe_phy_connect() deliberately keeps the
-		 * netdev registered for exactly this case.
-		 *
-		 * Do not retract the carrier on this path. RT2880/RT3883
-		 * have no has_carrier callback for fe_open() to refresh it
-		 * and no PHY state machine or fixed-link entry to ever call
-		 * rt2880_mdio_link_adjust() again, so netif_carrier_off()
-		 * here drops the netdev's default carrier-up state and
-		 * leaves the interface permanently NO-CARRIER with no way
-		 * to recover. A previous ndo_init's fixed-link state, if
-		 * any, was already torn down by fe_phy_disconnect()
-		 * before the re-register.
-		 */
-		if (!priv->phy->phy_fixed[0]) {
-			if (phy_mode >= 0)
-				dev_warn(priv->dev,
-					 "port 0 - unsupported phy mode %d\n",
-					 phy_mode);
-			return;
-		}
-		/* fixed-link does not use this setting for PHY attach */
-		dev_warn(priv->dev,
-			 "port 0 - invalid phy mode, using rgmii for fixed link\n");
-		break;
-	}
-
 	/* phy_ralink is a module-wide singleton: a repeated ndo_init must
 	 * not overwrite a slot that still owns an of_parse_phandle()
 	 * reference.
@@ -339,6 +297,39 @@ void rt2880_port_init(struct fe_priv *priv, struct device_node *np)
 	priv->phy->phy_node[0] = phy_np;
 	if (!priv->phy->phy_node[0] && !priv->phy->phy_fixed[0])
 		return;
+
+	/* Resolve the mode for both port and PHY nodes before deciding
+	 * whether the port description is usable.
+	 */
+	phy_mode = fe_get_phy_mode(priv, priv->phy->phy_node[0], np);
+	switch (phy_mode) {
+	case PHY_INTERFACE_MODE_RGMII:
+	case PHY_INTERFACE_MODE_RGMII_ID:
+	case PHY_INTERFACE_MODE_RGMII_RXID:
+	case PHY_INTERFACE_MODE_RGMII_TXID:
+		break;
+	case PHY_INTERFACE_MODE_MII:
+		break;
+	case PHY_INTERFACE_MODE_RMII:
+		break;
+	default:
+		if (!priv->phy->phy_fixed[0]) {
+			if (phy_mode >= 0) {
+				dev_warn(priv->dev,
+					 "port 0 - unsupported phy mode %d\n",
+					 phy_mode);
+				if (priv->phy->phy_node[0]) {
+					of_node_put(priv->phy->phy_node[0]);
+					priv->phy->phy_node[0] = NULL;
+				}
+			}
+			return;
+		}
+		/* fixed-link does not use this setting for PHY attach */
+		dev_warn(priv->dev,
+			 "port 0 - invalid phy mode, using rgmii for fixed link\n");
+		break;
+	}
 
 	if (priv->phy->phy_fixed[0]) {
 		u32 sp, dup, tfc, rfc;

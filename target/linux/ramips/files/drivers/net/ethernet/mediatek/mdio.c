@@ -147,8 +147,8 @@ static void fe_phy_forget_node(struct fe_priv *priv,
  * newer ones put it on the eth-port node, and some boards also repeat
  * it on the PHY child node. Consult all three locations.
  */
-static int fe_get_phy_mode(struct fe_priv *priv, struct device_node *phy_node,
-			   struct device_node *port_np)
+int fe_get_phy_mode(struct fe_priv *priv, struct device_node *phy_node,
+		    struct device_node *port_np)
 {
 	int mode;
 
