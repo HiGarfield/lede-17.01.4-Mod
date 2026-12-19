@@ -477,6 +477,23 @@ static int fast_classifier_update_protocol(struct sfe_connection_create *p_sic, 
 {
 	switch (p_sic->protocol) {
 	case IPPROTO_TCP:
+		/*
+		 * If the connection is shutting down do not manage it.
+		 * state can not be SYN_SENT, SYN_RECV because connection is assured
+		 * Not managed states: FIN_WAIT, CLOSE_WAIT, LAST_ACK, TIME_WAIT, CLOSE.
+		 */
+		spin_lock_bh(&ct->lock);
+		if (ct->proto.tcp.state != TCP_CONNTRACK_ESTABLISHED) {
+			unsigned int state = ct->proto.tcp.state;
+
+			spin_unlock_bh(&ct->lock);
+			fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_TCP_NOT_ESTABLISHED);
+			DEBUG_TRACE("connection in termination state: %#x, s: %pI4:%u, d: %pI4:%u\n",
+				    state, &p_sic->src_ip, ntohs(p_sic->src_port),
+				    &p_sic->dest_ip, ntohs(p_sic->dest_port));
+			return 0;
+		}
+
 		p_sic->src_td_window_scale = ct->proto.tcp.seen[0].td_scale;
 		p_sic->src_td_max_window = ct->proto.tcp.seen[0].td_maxwin;
 		p_sic->src_td_end = ct->proto.tcp.seen[0].td_end;
@@ -490,21 +507,6 @@ static int fast_classifier_update_protocol(struct sfe_connection_create *p_sic, 
 		    || (ct->proto.tcp.seen[0].flags & IP_CT_TCP_FLAG_BE_LIBERAL)
 		    || (ct->proto.tcp.seen[1].flags & IP_CT_TCP_FLAG_BE_LIBERAL)) {
 			p_sic->flags |= SFE_CREATE_FLAG_NO_SEQ_CHECK;
-		}
-
-		/*
-		 * If the connection is shutting down do not manage it.
-		 * state can not be SYN_SENT, SYN_RECV because connection is assured
-		 * Not managed states: FIN_WAIT, CLOSE_WAIT, LAST_ACK, TIME_WAIT, CLOSE.
-		 */
-		spin_lock_bh(&ct->lock);
-		if (ct->proto.tcp.state != TCP_CONNTRACK_ESTABLISHED) {
-			spin_unlock_bh(&ct->lock);
-			fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_TCP_NOT_ESTABLISHED);
-			DEBUG_TRACE("connection in termination state: %#x, s: %pI4:%u, d: %pI4:%u\n",
-				    ct->proto.tcp.state, &p_sic->src_ip, ntohs(p_sic->src_port),
-				    &p_sic->dest_ip, ntohs(p_sic->dest_port));
-			return 0;
 		}
 		spin_unlock_bh(&ct->lock);
 		break;
