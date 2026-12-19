@@ -3047,7 +3047,7 @@ static bool sfe_ipv4_debug_dev_read_start(struct sfe_ipv4 *si, char *buffer, cha
 	si->debug_read_seq++;
 	spin_unlock_bh(&si->lock);
 
-	bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE, "<sfe_ipv4>\n");
+	bytes_read = scnprintf(msg, CHAR_DEV_MSG_SIZE, "<sfe_ipv4>\n");
 	if (copy_to_user(buffer + *total_read, msg, bytes_read)) {
 		return false;
 	}
@@ -3068,7 +3068,7 @@ static bool sfe_ipv4_debug_dev_read_connections_start(struct sfe_ipv4 *si, char 
 {
 	int bytes_read;
 
-	bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE, "\t<connections>\n");
+	bytes_read = scnprintf(msg, CHAR_DEV_MSG_SIZE, "\t<connections>\n");
 	if (copy_to_user(buffer + *total_read, msg, bytes_read)) {
 		return false;
 	}
@@ -3166,7 +3166,7 @@ static bool sfe_ipv4_debug_dev_read_connections_connection(struct sfe_ipv4 *si, 
 	dev_hold(dest_dev);
 	spin_unlock_bh(&si->lock);
 
-	bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE, "\t\t<connection "
+	bytes_read = scnprintf(msg, CHAR_DEV_MSG_SIZE, "\t\t<connection "
 				"protocol=\"%u\" "
 				"src_dev=\"%s\" "
 				"src_ip=\"%pI4\" src_ip_xlate=\"%pI4\" "
@@ -3220,7 +3220,7 @@ static bool sfe_ipv4_debug_dev_read_connections_end(struct sfe_ipv4 *si, char *b
 {
 	int bytes_read;
 
-	bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE, "\t</connections>\n");
+	bytes_read = scnprintf(msg, CHAR_DEV_MSG_SIZE, "\t</connections>\n");
 	if (copy_to_user(buffer + *total_read, msg, bytes_read)) {
 		return false;
 	}
@@ -3241,7 +3241,7 @@ static bool sfe_ipv4_debug_dev_read_exceptions_start(struct sfe_ipv4 *si, char *
 {
 	int bytes_read;
 
-	bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE, "\t<exceptions>\n");
+	bytes_read = scnprintf(msg, CHAR_DEV_MSG_SIZE, "\t<exceptions>\n");
 	if (copy_to_user(buffer + *total_read, msg, bytes_read)) {
 		return false;
 	}
@@ -3269,7 +3269,7 @@ static bool sfe_ipv4_debug_dev_read_exceptions_exception(struct sfe_ipv4 *si, ch
 	if (ct) {
 		int bytes_read;
 
-		bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE,
+		bytes_read = scnprintf(msg, CHAR_DEV_MSG_SIZE,
 				      "\t\t<exception name=\"%s\" count=\"%llu\" />\n",
 				      sfe_ipv4_exception_events_string[ws->iter_exception],
 				      ct);
@@ -3299,7 +3299,7 @@ static bool sfe_ipv4_debug_dev_read_exceptions_end(struct sfe_ipv4 *si, char *bu
 {
 	int bytes_read;
 
-	bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE, "\t</exceptions>\n");
+	bytes_read = scnprintf(msg, CHAR_DEV_MSG_SIZE, "\t</exceptions>\n");
 	if (copy_to_user(buffer + *total_read, msg, bytes_read)) {
 		return false;
 	}
@@ -3345,7 +3345,7 @@ static bool sfe_ipv4_debug_dev_read_stats(struct sfe_ipv4 *si, char *buffer, cha
 	connection_match_hash_reorders = si->connection_match_hash_reorders64;
 	spin_unlock_bh(&si->lock);
 
-	bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE, "\t<stats "
+	bytes_read = scnprintf(msg, CHAR_DEV_MSG_SIZE, "\t<stats "
 			      "num_connections=\"%u\" "
 			      "pkts_forwarded=\"%llu\" pkts_not_forwarded=\"%llu\" "
 			      "create_requests=\"%llu\" create_collisions=\"%llu\" "
@@ -3382,7 +3382,7 @@ static bool sfe_ipv4_debug_dev_read_end(struct sfe_ipv4 *si, char *buffer, char 
 {
 	int bytes_read;
 
-	bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE, "</sfe_ipv4>\n");
+	bytes_read = scnprintf(msg, CHAR_DEV_MSG_SIZE, "</sfe_ipv4>\n");
 	if (copy_to_user(buffer + *total_read, msg, bytes_read)) {
 		return false;
 	}
