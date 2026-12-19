@@ -2999,10 +2999,27 @@ static void sfe_ipv4_periodic_sync(struct timer_list *tl)
 		sfe_ipv4_gen_sync_sfe_ipv4_connection(si, c, &sis, SFE_SYNC_REASON_STATS, now_jiffies);
 
 		/*
+		 * The connection can be flushed from another CPU while the
+		 * callback runs, so keep the devices alive across the call.
+		 */
+		if (sis.src_dev) {
+			dev_hold(sis.src_dev);
+		}
+		if (sis.dest_dev) {
+			dev_hold(sis.dest_dev);
+		}
+
+		/*
 		 * We don't want to be holding the lock when we sync!
 		 */
 		spin_unlock_bh(&si->lock);
 		sync_rule_callback(&sis);
+		if (sis.dest_dev) {
+			dev_put(sis.dest_dev);
+		}
+		if (sis.src_dev) {
+			dev_put(sis.src_dev);
+		}
 		spin_lock_bh(&si->lock);
 	}
 
