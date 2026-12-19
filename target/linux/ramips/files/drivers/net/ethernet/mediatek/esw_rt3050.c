@@ -181,6 +181,7 @@
 
 #define RT5350_ESW_REG_PXTPC(_x)	(0x150 + (4 * _x))
 #define RT5350_EWS_REG_LED_POLARITY	0x168
+#define RT305X_RESET_ESW		BIT(23)
 #define RT5350_RESET_EPHY		BIT(24)
 
 enum {
@@ -1798,6 +1799,12 @@ static int esw_probe(struct platform_device *pdev)
 	spin_lock_init(&esw->reg_rw_lock);
 	mutex_init(&esw->mii_lock);
 	mutex_init(&esw->update_lock);
+
+	/* The switch owns its reset line; pulse it before programming the
+	 * hardware so a reset from the FE driver or bootloader cannot
+	 * leave stale VLAN/port state behind.
+	 */
+	fe_reset(RT305X_RESET_ESW);
 
 	/* Programming the switch can raise port-change status. Keep all
 	 * sources masked until the handler is actually registered below;

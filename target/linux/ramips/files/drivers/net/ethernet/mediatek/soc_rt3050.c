@@ -20,7 +20,6 @@
 #include "mdio_rt2880.h"
 
 #define RT305X_RESET_FE         BIT(21)
-#define RT305X_RESET_ESW        BIT(23)
 
 static const u16 rt5350_reg_table[FE_REG_COUNT] = {
 	[FE_REG_PDMA_GLO_CFG] = RT5350_PDMA_GLO_CFG,
@@ -72,13 +71,12 @@ static int rt3050_fwd_config(struct fe_priv *priv)
 static void rt305x_fe_reset(void)
 {
 	/* rt3050_data is used by the ralink,rt3050-eth compatible (RT3050,
-	 * RT3052, RT3352). Their ethernet node declares only the FE reset
-	 * line; the ESW reset line belongs to the separate esw@10110000
-	 * device and its own driver. fe_init() calls reset_fe() on every
+	 * RT3052, RT3352). The ESW reset line (BIT(23)) belongs to the
+	 * separate esw@10110000 device and the esw_rt3050 driver, which
+	 * pulses it in its probe. fe_init() calls reset_fe() on every
 	 * ndo_init, so pulsing BIT(23) here would silently wipe the VLAN
 	 * and port state programmed by the ESW driver without replaying
-	 * its software state. RT5350/MT7628 declare both lines on the
-	 * ethernet node and use rt5350_fe_reset(), which pulses both.
+	 * its software state.
 	 */
 	fe_reset(RT305X_RESET_FE);
 }
@@ -129,7 +127,11 @@ static void rt5350_tx_dma(struct fe_tx_dma *txd)
 
 static void rt5350_fe_reset(void)
 {
-	fe_reset(RT305X_RESET_FE | RT305X_RESET_ESW);
+	/* The ESW driver resets its own core in esw_probe(); resetting it
+	 * here on every FE ndo_init would discard the switch's configured
+	 * VLAN/port state.
+	 */
+	fe_reset(RT305X_RESET_FE);
 }
 
 static struct fe_soc_data rt3050_data = {
