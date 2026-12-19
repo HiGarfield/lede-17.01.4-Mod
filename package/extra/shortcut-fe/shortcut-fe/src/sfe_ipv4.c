@@ -344,6 +344,7 @@ enum sfe_ipv4_exception_events {
 	SFE_IPV4_EXCEPTION_EVENT_ICMP_NO_CONNECTION,
 	SFE_IPV4_EXCEPTION_EVENT_ICMP_FLUSHED_CONNECTION,
 	SFE_IPV4_EXCEPTION_EVENT_HEADER_INCOMPLETE,
+	SFE_IPV4_EXCEPTION_EVENT_HEADER_CSUM_BAD,
 	SFE_IPV4_EXCEPTION_EVENT_BAD_TOTAL_LENGTH,
 	SFE_IPV4_EXCEPTION_EVENT_NON_V4,
 	SFE_IPV4_EXCEPTION_EVENT_NON_INITIAL_FRAGMENT,
@@ -385,6 +386,7 @@ static char *sfe_ipv4_exception_events_string[SFE_IPV4_EXCEPTION_EVENT_LAST] = {
 	"ICMP_NO_CONNECTION",
 	"ICMP_FLUSHED_CONNECTION",
 	"HEADER_INCOMPLETE",
+	"HEADER_CSUM_BAD",
 	"BAD_TOTAL_LENGTH",
 	"NON_V4",
 	"NON_INITIAL_FRAGMENT",
@@ -2422,6 +2424,30 @@ int sfe_ipv4_recv(struct net_device *dev, struct sk_buff *skb)
 		}
 
 		flush_on_find = true;
+	}
+
+	/*
+	 * Make sure the full IP header is linear and validate its checksum
+	 * before forwarding or inspecting the payload.
+	 */
+	if (unlikely(!pskb_may_pull(skb, ihl))) {
+		spin_lock_bh(&si->lock);
+		si->exception_events[SFE_IPV4_EXCEPTION_EVENT_IP_OPTIONS_INCOMPLETE]++;
+		si->packets_not_forwarded++;
+		spin_unlock_bh(&si->lock);
+
+		DEBUG_TRACE("header of size: %u is not linear\n", ihl);
+		return 0;
+	}
+	iph = (struct sfe_ipv4_ip_hdr *)skb->data;
+	if (unlikely(ip_fast_csum((const void *)iph, iph->ihl))) {
+		spin_lock_bh(&si->lock);
+		si->exception_events[SFE_IPV4_EXCEPTION_EVENT_HEADER_CSUM_BAD]++;
+		si->packets_not_forwarded++;
+		spin_unlock_bh(&si->lock);
+
+		DEBUG_TRACE("Bad IPv4 header checksum: 0x%x\n", iph->check);
+		return 0;
 	}
 
 	protocol = iph->protocol;
