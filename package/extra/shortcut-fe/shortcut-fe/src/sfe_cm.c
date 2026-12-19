@@ -234,6 +234,9 @@ static bool sfe_cm_find_dev_and_mac_addr(struct sk_buff *skb, sfe_ip_addr_t *add
 	*/
 	if (unlikely(skb)) {
 		dst = skb_dst(skb);
+		if (unlikely(!dst)) {
+			goto ret_fail;
+		}
 		goto skip_dst_lookup;
 	}
 
