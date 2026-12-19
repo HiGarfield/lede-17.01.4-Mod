@@ -1103,6 +1103,7 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 				struct sfe_connection_create *p_sic = conn->sic;
 				bool offloaded = false;
 
+				memset(&fc_msg, 0, sizeof(fc_msg));
 				DEBUG_TRACE("OFFLOADING CONNECTION, TOO MANY HITS\n");
 
 				if (fast_classifier_update_protocol(conn->sic, conn->ct) == 0) {
@@ -1341,6 +1342,8 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 	struct fast_classifier_tuple fc_msg;
 	int offloaded = 0;
 	bool is_v4;
+
+	memset(&fc_msg, 0, sizeof(fc_msg));
 
 	/*
 	 * If we don't have a conntrack entry then we're done.
