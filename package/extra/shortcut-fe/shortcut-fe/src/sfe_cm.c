@@ -1211,7 +1211,7 @@ static void __exit sfe_cm_exit(void)
 	/*
 	 * Wait for all callbacks to complete.
 	 */
-	rcu_barrier();
+	synchronize_rcu();
 
 	/*
 	 * Destroy all connections.

@@ -2056,7 +2056,7 @@ static void __exit fast_classifier_exit(void)
 	/*
 	 * Wait for all callbacks to complete.
 	 */
-	rcu_barrier();
+	synchronize_rcu();
 
 	/*
 	 * Destroy all connections.
