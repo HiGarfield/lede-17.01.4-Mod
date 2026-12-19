@@ -246,7 +246,7 @@ int fast_classifier_recv(struct sk_buff *skb)
 	/*
 	 * Process packet like it arrived on the bridge device
 	 */
-	if (skip_to_bridge_ingress &&
+	if (READ_ONCE(skip_to_bridge_ingress) &&
 	    (dev->priv_flags & IFF_BRIDGE_PORT)) {
 		master_dev = sfe_dev_get_master(dev);
 		if (!master_dev) {
@@ -1099,7 +1099,7 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 		conn->hits++;
 
 		if (!conn->offloaded) {
-			if (conn->offload_permit || conn->hits >= offload_at_pkts) {
+			if (conn->offload_permit || conn->hits >= READ_ONCE(offload_at_pkts)) {
 				struct fast_classifier_tuple fc_msg;
 				struct sfe_connection_create *p_sic = conn->sic;
 				bool offloaded = false;
@@ -1548,7 +1548,7 @@ static void fast_classifier_sync_rule(struct sfe_connection_sync *sis)
 	/*
 	 * Update packet count for ingress on bridge device
 	 */
-	if (skip_to_bridge_ingress) {
+	if (READ_ONCE(skip_to_bridge_ingress)) {
 		struct rtnl_link_stats64 nlstats;
 		nlstats.tx_packets = 0;
 		nlstats.tx_bytes = 0;
@@ -1731,7 +1731,7 @@ static ssize_t fast_classifier_get_offload_at_pkts(struct device *dev,
 						   struct device_attribute *attr,
 						   char *buf)
 {
-	return snprintf(buf, (ssize_t)PAGE_SIZE, "%d\n", offload_at_pkts);
+	return snprintf(buf, (ssize_t)PAGE_SIZE, "%d\n", READ_ONCE(offload_at_pkts));
 }
 
 /*
@@ -1748,7 +1748,7 @@ static ssize_t fast_classifier_set_offload_at_pkts(struct device *dev,
 	if (ret || ((int)new != new))
 		return -EINVAL;
 
-	offload_at_pkts = new;
+	WRITE_ONCE(offload_at_pkts, (int)new);
 
 	return size;
 }
@@ -1803,7 +1803,7 @@ static ssize_t fast_classifier_get_skip_bridge_ingress(struct device *dev,
 						       struct device_attribute *attr,
 						       char *buf)
 {
-	return snprintf(buf, (ssize_t)PAGE_SIZE, "%d\n", skip_to_bridge_ingress);
+	return snprintf(buf, (ssize_t)PAGE_SIZE, "%d\n", READ_ONCE(skip_to_bridge_ingress));
 }
 
 /*
@@ -1820,7 +1820,7 @@ static ssize_t fast_classifier_set_skip_bridge_ingress(struct device *dev,
 	if (ret || ((int)new != new))
 		return -EINVAL;
 
-	skip_to_bridge_ingress = new ? 1 : 0;
+	WRITE_ONCE(skip_to_bridge_ingress, new ? true : false);
 
 	return size;
 }
