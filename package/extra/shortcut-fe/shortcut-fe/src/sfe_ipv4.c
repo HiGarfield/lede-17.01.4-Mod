@@ -3514,7 +3514,13 @@ static ssize_t sfe_ipv4_get_flow_cookie(struct device *dev,
 					char *buf)
 {
 	struct sfe_ipv4 *si = &__si;
-	return snprintf(buf, (ssize_t)PAGE_SIZE, "%d\n", si->flow_cookie_enable);
+	int enable;
+
+	spin_lock_bh(&si->lock);
+	enable = si->flow_cookie_enable;
+	spin_unlock_bh(&si->lock);
+
+	return snprintf(buf, (ssize_t)PAGE_SIZE, "%d\n", enable);
 }
 
 /*
@@ -3527,11 +3533,13 @@ static ssize_t sfe_ipv4_set_flow_cookie(struct device *dev,
 	struct sfe_ipv4 *si = &__si;
 	long val;
 
-	if (strict_strtol(buf, 0, &val)) {
+	if (strict_strtol(buf, 0, &val) || ((int)val != val)) {
 		return -EINVAL;
 	}
 
-	si->flow_cookie_enable = val;
+	spin_lock_bh(&si->lock);
+	si->flow_cookie_enable = (int)val;
+	spin_unlock_bh(&si->lock);
 
 	return size;
 }
