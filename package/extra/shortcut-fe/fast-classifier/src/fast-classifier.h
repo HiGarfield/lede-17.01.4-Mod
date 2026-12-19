@@ -16,6 +16,13 @@
 
 #include <linux/if_ether.h>
 
+#ifdef __KERNEL__
+#include <linux/in.h>
+#include <linux/in6.h>
+#else
+#include <netinet/in.h>
+#endif
+
 #define FAST_CLASSIFIER_GENL_VERSION	(1)
 #define FAST_CLASSIFIER_GENL_NAME	"FC"
 #define FAST_CLASSIFIER_GENL_MCGRP	"FC_MCGRP"
