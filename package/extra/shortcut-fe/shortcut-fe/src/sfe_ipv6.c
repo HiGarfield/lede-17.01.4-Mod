@@ -557,6 +557,30 @@ static inline bool sfe_ipv6_is_ext_hdr(u8 hdr)
 }
 
 /*
+ * sfe_ipv6_ext_hdr_len()
+ *	Return the length of an IPv6 extension header in bytes.
+ */
+static inline unsigned int sfe_ipv6_ext_hdr_len(u8 hdr,
+						struct sfe_ipv6_ext_hdr *ext_hdr)
+{
+	if (hdr == SFE_IPV6_EXT_HDR_AH) {
+		/*
+		 * AH uses 32-bit word units and includes the first 8 bytes.
+		 */
+		return ((unsigned int)ext_hdr->hdr_len + 2) << 2;
+	}
+
+	if (hdr == SFE_IPV6_EXT_HDR_FRAG) {
+		/*
+		 * Fragment header has a fixed size; the length field is reserved.
+		 */
+		return sizeof(struct sfe_ipv6_frag_hdr);
+	}
+
+	return ((unsigned int)ext_hdr->hdr_len + 1) << 3;
+}
+
+/*
  * sfe_ipv6_change_dsfield()
  *	change dscp field in IPv6 packet
  */
@@ -2215,9 +2239,7 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 			}
 		}
 
-		ext_hdr_len = ext_hdr->hdr_len;
-		ext_hdr_len <<= 3;
-		ext_hdr_len += sizeof(struct sfe_ipv6_ext_hdr);
+		ext_hdr_len = sfe_ipv6_ext_hdr_len(next_hdr, ext_hdr);
 		next_hdr_tmp = ext_hdr->next_hdr;
 		len -= ext_hdr_len;
 		ihl += ext_hdr_len;
@@ -2382,9 +2404,7 @@ int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb)
 			}
 		}
 
-		ext_hdr_len = ext_hdr->hdr_len;
-		ext_hdr_len <<= 3;
-		ext_hdr_len += sizeof(struct sfe_ipv6_ext_hdr);
+		ext_hdr_len = sfe_ipv6_ext_hdr_len(next_hdr, ext_hdr);
 		next_hdr_tmp = ext_hdr->next_hdr;
 		ihl += ext_hdr_len;
 		if (!pskb_may_pull(skb, ihl + sizeof(struct sfe_ipv6_ext_hdr))) {
