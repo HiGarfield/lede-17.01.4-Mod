@@ -2824,6 +2824,10 @@ void sfe_ipv4_register_sync_rule_callback(sfe_sync_rule_callback_t sync_rule_cal
 	spin_lock_bh(&si->lock);
 	rcu_assign_pointer(si->sync_rule_callback, sync_rule_callback);
 	spin_unlock_bh(&si->lock);
+
+	if (!sync_rule_callback) {
+		synchronize_rcu();
+	}
 }
 
 /*
@@ -3505,8 +3509,14 @@ int sfe_unregister_flow_cookie_cb(flow_cookie_set_func_t cb)
 	struct sfe_ipv4 *si = &__si;
 
 	spin_lock_bh(&si->lock);
+	if (si->flow_cookie_set_func != cb) {
+		spin_unlock_bh(&si->lock);
+		return -1;
+	}
+
 	RCU_INIT_POINTER(si->flow_cookie_set_func, NULL);
 	spin_unlock_bh(&si->lock);
+	synchronize_rcu();
 	return 0;
 }
 
