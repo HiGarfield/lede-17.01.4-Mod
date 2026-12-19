@@ -1209,10 +1209,14 @@ static int esw_get_port_bool(struct switch_dev *dev,
 		val->value.i = esw->ports[idx].disable;
 		break;
 	case RT305X_ESW_ATTR_PORT_DOUBLETAG:
-		val->value.i = esw->ports[idx].doubletag;
+		val->value.i = esw->global_vlan_enable ?
+			esw->ports[idx].doubletag :
+			(esw->alt_vlan_disable ? 0 : 1);
 		break;
 	case RT305X_ESW_ATTR_PORT_UNTAG:
-		val->value.i = esw->ports[idx].untag;
+		val->value.i = esw->global_vlan_enable ?
+			esw->ports[idx].untag :
+			(esw->alt_vlan_disable ? 0 : 1);
 		break;
 	case RT305X_ESW_ATTR_PORT_LAN: {
 		unsigned char port_map = esw->port_map_valid ?
@@ -1407,7 +1411,10 @@ static int esw_get_port_pvid(struct switch_dev *dev, int port, int *val)
 	 * "set pvid" is visible to "get pvid" before apply.
 	 */
 	mutex_lock(&esw->update_lock);
-	*val = esw->ports[port].pvid;
+	/* With VLAN mode disabled esw_apply_config() forces PVID 0 and
+	 * ignores the stored per-port value; report what was programmed.
+	 */
+	*val = esw->global_vlan_enable ? esw->ports[port].pvid : 0;
 	mutex_unlock(&esw->update_lock);
 
 	return 0;
