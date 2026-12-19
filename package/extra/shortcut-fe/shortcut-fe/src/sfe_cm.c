@@ -1156,7 +1156,7 @@ static int __init sfe_cm_init(void)
 #else
 	BUG_ON(athrs_fast_nat_recv);
 #endif
-	RCU_INIT_POINTER(athrs_fast_nat_recv, sfe_cm_recv);
+	rcu_assign_pointer(athrs_fast_nat_recv, sfe_cm_recv);
 
 	/*
 	 * Hook the shortcut sync callback.
@@ -1206,7 +1206,7 @@ static void __exit sfe_cm_exit(void)
 	/*
 	 * Unregister our receive callback.
 	 */
-	RCU_INIT_POINTER(athrs_fast_nat_recv, NULL);
+	rcu_assign_pointer(athrs_fast_nat_recv, NULL);
 
 	/*
 	 * Wait for all callbacks to complete.
