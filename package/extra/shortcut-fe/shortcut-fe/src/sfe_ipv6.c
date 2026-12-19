@@ -259,10 +259,14 @@ struct sfe_ipv6_connection_match {
 	__be16 xlate_src_port;	/* Port/connection ident after source translation */
 	u16 xlate_src_csum_adjustment;
 					/* Transport layer checksum adjustment after source translation */
+	u16 xlate_src_partial_csum_adjustment;
+					/* Transport layer pseudo header checksum adjustment after source translation */
 	struct sfe_ipv6_addr xlate_dest_ip[1];	/* Address after destination translation */
 	__be16 xlate_dest_port;	/* Port/connection ident after destination translation */
 	u16 xlate_dest_csum_adjustment;
 					/* Transport layer checksum adjustment after destination translation */
+	u16 xlate_dest_partial_csum_adjustment;
+					/* Transport layer pseudo header checksum adjustment after destination translation */
 
 	/*
 	 * QoS information
@@ -698,6 +702,30 @@ static inline void sfe_ipv6_connection_match_update_summary_stats(struct sfe_ipv
 }
 
 /*
+ * sfe_ipv6_csum_partial_adjust()
+ *	Compute the pseudo header checksum difference between two IPv6 addresses.
+ */
+static u16 sfe_ipv6_csum_partial_adjust(struct sfe_ipv6_addr *old_addr,
+					struct sfe_ipv6_addr *new_addr)
+{
+	u64 sum = 0;
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		sum += (u32)~old_addr->addr[i];
+		sum += new_addr->addr[i];
+	}
+
+	while (sum >> 32) {
+		sum = (sum & 0xffffffffULL) + (sum >> 32);
+	}
+
+	sum = (sum & 0xffff) + (sum >> 16);
+	sum = (sum & 0xffff) + (sum >> 16);
+	return (u16)sum;
+}
+
+/*
  * sfe_ipv6_connection_match_compute_translations()
  *	Compute port and address translations for a connection match entry.
  */
@@ -753,6 +781,9 @@ static void sfe_ipv6_connection_match_compute_translations(struct sfe_ipv6_conne
 		adj = (adj & 0xffff) + (adj >> 16);
 		adj = (adj & 0xffff) + (adj >> 16);
 		cm->xlate_src_csum_adjustment = (u16)adj;
+		cm->xlate_src_partial_csum_adjustment =
+			sfe_ipv6_csum_partial_adjust(cm->match_src_ip,
+						     cm->xlate_src_ip);
 	}
 
 	if (cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_XLATE_DEST) {
@@ -796,6 +827,9 @@ static void sfe_ipv6_connection_match_compute_translations(struct sfe_ipv6_conne
 		adj = (adj & 0xffff) + (adj >> 16);
 		adj = (adj & 0xffff) + (adj >> 16);
 		cm->xlate_dest_csum_adjustment = (u16)adj;
+		cm->xlate_dest_partial_csum_adjustment =
+			sfe_ipv6_csum_partial_adjust(cm->match_dest_ip,
+						     cm->xlate_dest_ip);
 	}
 }
 
@@ -1448,7 +1482,14 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		 */
 		udp_csum = udph->check;
 		if (likely(udp_csum)) {
-			u32 sum = udp_csum + cm->xlate_src_csum_adjustment;
+			u32 sum;
+
+			if (unlikely(skb->ip_summed == CHECKSUM_PARTIAL)) {
+				sum = udp_csum + cm->xlate_src_partial_csum_adjustment;
+			} else {
+				sum = udp_csum + cm->xlate_src_csum_adjustment;
+			}
+
 			sum = (sum & 0xffff) + (sum >> 16);
 			udph->check = (u16)sum;
 		}
@@ -1469,7 +1510,14 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		 */
 		udp_csum = udph->check;
 		if (likely(udp_csum)) {
-			u32 sum = udp_csum + cm->xlate_dest_csum_adjustment;
+			u32 sum;
+
+			if (unlikely(skb->ip_summed == CHECKSUM_PARTIAL)) {
+				sum = udp_csum + cm->xlate_dest_partial_csum_adjustment;
+			} else {
+				sum = udp_csum + cm->xlate_dest_csum_adjustment;
+			}
+
 			sum = (sum & 0xffff) + (sum >> 16);
 			udph->check = (u16)sum;
 		}
@@ -2028,7 +2076,11 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		 * to update it.
 		 */
 		tcp_csum = tcph->check;
-		sum = tcp_csum + cm->xlate_src_csum_adjustment;
+		if (unlikely(skb->ip_summed == CHECKSUM_PARTIAL)) {
+			sum = tcp_csum + cm->xlate_src_partial_csum_adjustment;
+		} else {
+			sum = tcp_csum + cm->xlate_src_csum_adjustment;
+		}
 		sum = (sum & 0xffff) + (sum >> 16);
 		tcph->check = (u16)sum;
 	}
@@ -2048,7 +2100,11 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		 * to update it.
 		 */
 		tcp_csum = tcph->check;
-		sum = tcp_csum + cm->xlate_dest_csum_adjustment;
+		if (unlikely(skb->ip_summed == CHECKSUM_PARTIAL)) {
+			sum = tcp_csum + cm->xlate_dest_partial_csum_adjustment;
+		} else {
+			sum = tcp_csum + cm->xlate_dest_csum_adjustment;
+		}
 		sum = (sum & 0xffff) + (sum >> 16);
 		tcph->check = (u16)sum;
 	}
