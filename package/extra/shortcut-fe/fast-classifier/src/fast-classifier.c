@@ -1503,7 +1503,7 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 	/*
 	 * Check for an updated mark
 	 */
-	if ((events & (1 << IPCT_MARK)) && (ct->mark != 0)) {
+	if (events & (1 << IPCT_MARK)) {
 		struct sfe_connection_mark mark;
 
 		mark.protocol = sid.protocol;

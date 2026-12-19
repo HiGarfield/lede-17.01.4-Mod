@@ -1100,7 +1100,6 @@ void sfe_ipv6_mark_rule(struct sfe_connection_mark *mark)
 				     mark->dest_ip.ip6, mark->dest_port);
 	if (c) {
 		old_mark = c->mark;
-		WARN_ON((0 != old_mark) && (0 == mark->mark));
 		c->mark = mark->mark;
 		found = true;
 	}
