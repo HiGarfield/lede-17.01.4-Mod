@@ -671,14 +671,17 @@ fast_classifier_sb_find_conn(sfe_ip_addr_t *saddr, sfe_ip_addr_t *daddr,
 {
 	struct sfe_connection_create *p_sic;
 	struct sfe_connection *conn;
-	u32 key;
+	u32 i;
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 9, 0))
 	struct hlist_node *node;
 #endif
 
-	key = fc_conn_hash(saddr, daddr, sport, dport, is_v4);
-
-	sfe_hash_for_each_possible(fc_conn_ht, conn, node, hl, key) {
+	/*
+	 * The offload request identifies the translated destination, which
+	 * is not part of the hash key stored for the original tuple. Walk
+	 * the table instead of probing the hash bucket with mismatched keys.
+	 */
+	sfe_hash_for_each(fc_conn_ht, i, node, conn, hl) {
 		if (conn->is_v4 != is_v4) {
 			continue;
 		}
@@ -697,9 +700,7 @@ fast_classifier_sb_find_conn(sfe_ip_addr_t *saddr, sfe_ip_addr_t *daddr,
 	/*
 	 * Reverse the tuple and try again
 	 */
-	key = fc_conn_hash(daddr, saddr, dport, sport, is_v4);
-
-	sfe_hash_for_each_possible(fc_conn_ht, conn, node, hl, key) {
+	sfe_hash_for_each(fc_conn_ht, i, node, conn, hl) {
 		if (conn->is_v4 != is_v4) {
 			continue;
 		}
