@@ -1317,15 +1317,20 @@ static int sfe_ipv4_recv_udp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 	 * change the cloned skb's data section.
 	 */
 	if (unlikely(skb_cloned(skb))) {
+		struct sk_buff *nskb;
+
 		DEBUG_TRACE("%px: skb is a cloned skb\n", skb);
-		skb = skb_unshare(skb, GFP_ATOMIC);
-                if (!skb) {
+		nskb = skb_copy(skb, GFP_ATOMIC);
+		if (!nskb) {
 			DEBUG_WARN("Failed to unshare the cloned skb\n");
 			si->exception_events[SFE_IPV4_EXCEPTION_EVENT_CLONED_SKB_UNSHARE_ERROR]++;
 			si->packets_not_forwarded++;
 			spin_unlock_bh(&si->lock);
 			return 0;
 		}
+
+		consume_skb(skb);
+		skb = nskb;
 
 		/*
 		 * Update the iph and udph pointers with the unshared skb's data area.
@@ -1910,15 +1915,20 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 	 * change the cloned skb's data section.
 	 */
 	if (unlikely(skb_cloned(skb))) {
+		struct sk_buff *nskb;
+
 		DEBUG_TRACE("%px: skb is a cloned skb\n", skb);
-		skb = skb_unshare(skb, GFP_ATOMIC);
-                if (!skb) {
+		nskb = skb_copy(skb, GFP_ATOMIC);
+		if (!nskb) {
 			DEBUG_WARN("Failed to unshare the cloned skb\n");
 			si->exception_events[SFE_IPV4_EXCEPTION_EVENT_CLONED_SKB_UNSHARE_ERROR]++;
 			si->packets_not_forwarded++;
 			spin_unlock_bh(&si->lock);
 			return 0;
 		}
+
+		consume_skb(skb);
+		skb = nskb;
 
 		/*
 		 * Update the iph and tcph pointers with the unshared skb's data area.
