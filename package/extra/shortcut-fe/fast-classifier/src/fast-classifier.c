@@ -1677,15 +1677,17 @@ static void fast_classifier_sync_rule(struct sfe_connection_sync *sis)
 	/*
 	 * Only update if this is not a fixed timeout
 	 */
+	spin_lock_bh(&ct->lock);
 	if (!test_bit(IPS_FIXED_TIMEOUT_BIT, &ct->status)) {
-		spin_lock_bh(&ct->lock);
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 9, 0))
 		ct->timeout += sis->delta_jiffies;
 #else
-		ct->timeout.expires += sis->delta_jiffies;
+		mod_timer_pending(&ct->timeout,
+				  ct->timeout.expires +
+				  (unsigned long)sis->delta_jiffies);
 #endif /*KERNEL_VERSION(4, 9, 0)*/
-		spin_unlock_bh(&ct->lock);
 	}
+	spin_unlock_bh(&ct->lock);
 
 	acct = nf_conn_acct_find(ct);
 	if (acct) {
@@ -1739,8 +1741,6 @@ static void fast_classifier_sync_rule(struct sfe_connection_sync *sis)
 			if (reply_pkts != 0) {
 				unsigned int *timeouts;
 				struct nf_conntrack_l4proto *l4proto __maybe_unused;
-				set_bit(IPS_SEEN_REPLY_BIT, &ct->status);
-				set_bit(IPS_ASSURED_BIT, &ct->status);
 
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0))
 				l4proto = __nf_ct_l4proto_find((sis->is_v6 ? AF_INET6 : AF_INET), IPPROTO_UDP);
@@ -1752,11 +1752,16 @@ static void fast_classifier_sync_rule(struct sfe_connection_sync *sis)
 				}
 #endif
 				spin_lock_bh(&ct->lock);
+				set_bit(IPS_SEEN_REPLY_BIT, &ct->status);
+				set_bit(IPS_ASSURED_BIT, &ct->status);
+				if (!test_bit(IPS_FIXED_TIMEOUT_BIT, &ct->status)) {
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 0))
-				ct->timeout.expires = jiffies + timeouts[UDP_CT_REPLIED];
+					mod_timer_pending(&ct->timeout,
+							  jiffies + timeouts[UDP_CT_REPLIED]);
 #else
-				ct->timeout = jiffies + timeouts[UDP_CT_REPLIED];
+					ct->timeout = jiffies + timeouts[UDP_CT_REPLIED];
 #endif
+				}
 				spin_unlock_bh(&ct->lock);
 			}
 		}
