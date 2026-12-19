@@ -2062,7 +2062,11 @@ static int __init fast_classifier_init(void)
 	result = nf_conntrack_register_notifier(&init_net, &fast_classifier_conntrack_notifier);
 	if (result < 0) {
 		DEBUG_ERROR("can't register nf notifier hook: %d\n", result);
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0))
+		goto exit_genl_ops;
+#else
 		goto exit_genl;
+#endif
 	}
 #endif
 
@@ -2074,6 +2078,8 @@ static int __init fast_classifier_init(void)
 		DEBUG_ERROR("can't register nf post routing hook: %d\n", result);
 #ifdef CONFIG_NF_CONNTRACK_EVENTS
 		goto exit_conntrack;
+#elif (LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0))
+		goto exit_genl_ops;
 #else
 		goto exit_genl;
 #endif
