@@ -2986,7 +2986,9 @@ static bool sfe_ipv4_debug_dev_read_start(struct sfe_ipv4 *si, char *buffer, cha
 {
 	int bytes_read;
 
+	spin_lock_bh(&si->lock);
 	si->debug_read_seq++;
+	spin_unlock_bh(&si->lock);
 
 	bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE, "<sfe_ipv4>\n");
 	if (copy_to_user(buffer + *total_read, msg, bytes_read)) {
@@ -3103,6 +3105,8 @@ static bool sfe_ipv4_debug_dev_read_connections_connection(struct sfe_ipv4 *si, 
 	src_flow_cookie = original_cm->flow_cookie;
 	dst_flow_cookie = reply_cm->flow_cookie;
 #endif
+	dev_hold(src_dev);
+	dev_hold(dest_dev);
 	spin_unlock_bh(&si->lock);
 
 	bytes_read = snprintf(msg, CHAR_DEV_MSG_SIZE, "\t\t<connection "
@@ -3137,6 +3141,8 @@ static bool sfe_ipv4_debug_dev_read_connections_connection(struct sfe_ipv4 *si, 
 				src_flow_cookie, dst_flow_cookie,
 #endif
 				last_sync_jiffies, mark);
+	dev_put(src_dev);
+	dev_put(dest_dev);
 
 	if (copy_to_user(buffer + *total_read, msg, bytes_read)) {
 		return false;
