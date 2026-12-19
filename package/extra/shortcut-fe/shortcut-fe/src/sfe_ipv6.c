@@ -1565,14 +1565,25 @@ static bool sfe_ipv6_process_tcp_option_sack(const struct sfe_ipv6_tcp_hdr *th, 
 			continue;
 		}
 
+		if (kind == TCPOPT_EOL) {
+			return true;
+		}
+
+		if (unlikely(length + 2 > data_offs)) {
+			return false;
+		}
+
+		size = *(ptr + 1);
+		if (unlikely(size < 2 || size > (data_offs - length))) {
+			return false;
+		}
+
 		if (kind == TCPOPT_SACK) {
 			u32 sack = 0;
 			u8 re = 1 + 1;
 
-			size = *(ptr + 1);
-			if ((size < (1 + 1 + TCPOLEN_SACK_PERBLOCK))
-			    || ((size - (1 + 1)) % (TCPOLEN_SACK_PERBLOCK))
-			    || (size > (data_offs - length))) {
+			if (unlikely((size < (1 + 1 + TCPOLEN_SACK_PERBLOCK))
+				    || ((size - (1 + 1)) % (TCPOLEN_SACK_PERBLOCK)))) {
 				return false;
 			}
 
@@ -1591,13 +1602,6 @@ static bool sfe_ipv6_process_tcp_option_sack(const struct sfe_ipv6_tcp_hdr *th, 
 			}
 			length += size;
 			continue;
-		}
-		if (kind == TCPOPT_EOL) {
-			return true;
-		}
-		size = *(ptr + 1);
-		if (size < 2) {
-			return false;
 		}
 		length += size;
 	}
