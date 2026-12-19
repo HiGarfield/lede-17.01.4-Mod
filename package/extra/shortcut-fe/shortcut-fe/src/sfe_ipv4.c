@@ -990,6 +990,8 @@ void sfe_ipv4_mark_rule(struct sfe_connection_mark *mark)
 	spin_unlock_bh(&si->lock);
 
 	if (found) {
+		/* Keep old_mark referenced when trace logging is compiled out. */
+		(void)old_mark;
 		DEBUG_TRACE("Matching connection found for mark, "
 			    "setting from %08x to %08x\n",
 			    old_mark, mark->mark);
