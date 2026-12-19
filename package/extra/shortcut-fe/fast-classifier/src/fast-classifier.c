@@ -2032,6 +2032,31 @@ exit1:
 }
 
 /*
+ * fast_classifier_free_connections()
+ *	Free all connection manager entries.
+ */
+static void fast_classifier_free_connections(void)
+{
+	unsigned int i;
+
+	spin_lock_bh(&sfe_connections_lock);
+	for (i = 0; i < (1U << FC_CONN_HASH_ORDER); i++) {
+		struct hlist_node *node;
+
+		while ((node = fc_conn_ht[i].first) != NULL) {
+			struct sfe_connection *conn;
+
+			conn = hlist_entry(node, struct sfe_connection, hl);
+			hash_del(&conn->hl);
+			kfree(conn->sic);
+			kfree(conn);
+		}
+	}
+	sfe_connections_size = 0;
+	spin_unlock_bh(&sfe_connections_lock);
+}
+
+/*
  * fast_classifier_exit()
  */
 static void __exit fast_classifier_exit(void)
@@ -2080,8 +2105,10 @@ static void __exit fast_classifier_exit(void)
 	unregister_netdevice_notifier(&sc->dev_notifier);
 
 	/*
-	 * Destroy all connections now that no new ones can be created.
+	 * Free connection manager entries and destroy core rules now that no
+	 * new ones can be created.
 	 */
+	fast_classifier_free_connections();
 	sfe_ipv4_destroy_all_rules_for_dev(NULL);
 	sfe_ipv6_destroy_all_rules_for_dev(NULL);
 
