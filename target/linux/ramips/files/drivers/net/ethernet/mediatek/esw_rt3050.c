@@ -1405,6 +1405,8 @@ static int esw_get_port_pvid(struct switch_dev *dev, int port, int *val)
 static int esw_set_port_pvid(struct switch_dev *dev, int port, int val)
 {
 	struct rt305x_esw *esw = container_of(dev, struct rt305x_esw, swdev);
+	bool exists = false, free_slot = false;
+	int i;
 
 	if (port < 0 || port >= RT305X_ESW_NUM_PORTS)
 		return -EINVAL;
@@ -1416,6 +1418,26 @@ static int esw_set_port_pvid(struct switch_dev *dev, int port, int val)
 		return -EINVAL;
 
 	mutex_lock(&esw->update_lock);
+	/* swconfig_set_vlan_ports() calls set_port_pvid() before
+	 * set_vlan_ports(). If the VLAN table is full and this VLAN does
+	 * not exist yet, the later call is guaranteed to fail; reject the
+	 * PVID update now instead of leaving ports pointing at a VLAN
+	 * that will never be installed.
+	 */
+	for (i = 0; i < RT305X_ESW_NUM_VLANS; i++) {
+		if (esw->vlans[i].ports == RT305X_ESW_PORTS_NONE) {
+			free_slot = true;
+			continue;
+		}
+		if (esw->vlans[i].vid == val) {
+			exists = true;
+			break;
+		}
+	}
+	if (!exists && !free_slot) {
+		mutex_unlock(&esw->update_lock);
+		return -EINVAL;
+	}
 	esw->ports[port].pvid = val;
 	mutex_unlock(&esw->update_lock);
 
