@@ -53,6 +53,51 @@ out_gset:
 	return -ENODEV;
 }
 
+/* Apply ethtool settings without racing the PHY state machine, and
+ * propagate phy_start_aneg() failures that Linux 4.4's
+ * phy_ethtool_sset() silently discards. Calling phy_ethtool_sset()
+ * under phydev->lock would deadlock because it calls phy_start_aneg(),
+ * which takes the same mutex.
+ */
+static int fe_apply_phy_settings(struct phy_device *phydev,
+				 struct ethtool_cmd *cmd)
+{
+	u32 speed = ethtool_cmd_speed(cmd);
+	int err;
+
+	if (cmd->phy_address != phydev->addr)
+		return -EINVAL;
+
+	cmd->advertising &= phydev->supported;
+
+	if (cmd->autoneg != AUTONEG_ENABLE && cmd->autoneg != AUTONEG_DISABLE)
+		return -EINVAL;
+
+	if (cmd->autoneg == AUTONEG_ENABLE && cmd->advertising == 0)
+		return -EINVAL;
+
+	if (cmd->autoneg == AUTONEG_DISABLE &&
+	    ((speed != SPEED_1000 && speed != SPEED_100 &&
+	      speed != SPEED_10) ||
+	     (cmd->duplex != DUPLEX_HALF && cmd->duplex != DUPLEX_FULL)))
+		return -EINVAL;
+
+	mutex_lock(&phydev->lock);
+	phydev->autoneg = cmd->autoneg;
+	phydev->speed = speed;
+	phydev->advertising = cmd->advertising;
+	if (cmd->autoneg == AUTONEG_ENABLE)
+		phydev->advertising |= ADVERTISED_Autoneg;
+	else
+		phydev->advertising &= ~ADVERTISED_Autoneg;
+	phydev->duplex = cmd->duplex;
+	phydev->mdix = cmd->eth_tp_mdix_ctrl;
+	mutex_unlock(&phydev->lock);
+
+	err = phy_start_aneg(phydev);
+	return err < 0 ? err : 0;
+}
+
 static int fe_set_settings(struct net_device *dev,
 			   struct ethtool_cmd *cmd)
 {
@@ -138,7 +183,7 @@ static int fe_set_settings(struct net_device *dev,
 		 * RTNL serialises ethtool ioctls and device teardown, so
 		 * the snapshot cannot be detached while sset runs.
 		 */
-		ret = phy_ethtool_sset(new_phy, cmd);
+		ret = fe_apply_phy_settings(new_phy, cmd);
 		if (ret)
 			return ret;
 
@@ -150,7 +195,7 @@ static int fe_set_settings(struct net_device *dev,
 		return 0;
 	}
 
-	return phy_ethtool_sset(priv->phy_dev, cmd);
+	return fe_apply_phy_settings(priv->phy_dev, cmd);
 
 out_sset:
 	return -ENODEV;

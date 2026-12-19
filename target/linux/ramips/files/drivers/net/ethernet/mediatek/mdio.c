@@ -236,9 +236,11 @@ int fe_connect_phy_node(struct fe_priv *priv, struct device_node *phy_node,
 		return -ENODEV;
 	}
 
+	mutex_lock(&phydev->lock);
 	phydev->supported &= PHY_GBIT_FEATURES;
 	phydev->advertising = phydev->supported;
 	phydev->no_auto_carrier_off = 1;
+	mutex_unlock(&phydev->lock);
 
 	dev_info(priv->dev,
 		 "connected port %d to PHY at %s [uid=%08x, driver=%s]\n",
@@ -281,6 +283,7 @@ static int phy_init(struct fe_priv *priv, struct phy_device *phy)
 	if (err)
 		return err;
 
+	mutex_lock(&phy->lock);
 	phy->autoneg = AUTONEG_ENABLE;
 	phy->speed = 0;
 	phy->duplex = 0;
@@ -297,6 +300,7 @@ static int phy_init(struct fe_priv *priv, struct phy_device *phy)
 	 */
 	phy->supported &= PHY_GBIT_FEATURES;
 	phy->advertising = phy->supported | ADVERTISED_Autoneg;
+	mutex_unlock(&phy->lock);
 
 	/* Ignoring this result reported a successfully attached PHY whose
 	 * negotiation was never started (e.g. after a failed MDIO write to
