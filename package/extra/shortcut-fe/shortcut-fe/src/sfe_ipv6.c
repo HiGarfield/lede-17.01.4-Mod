@@ -1265,6 +1265,8 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		return 0;
 	}
 
+	iph = (struct sfe_ipv6_ip_hdr *)skb->data;
+
 	/*
 	 * Read the IP address and port information.  Read the IP header data first
 	 * because we've almost certainly got that in the cache.  We may not yet have
@@ -1633,6 +1635,8 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		return 0;
 	}
 
+	iph = (struct sfe_ipv6_ip_hdr *)skb->data;
+
 	/*
 	 * Read the IP address and port information.  Read the IP header data first
 	 * because we've almost certainly got that in the cache.  We may not yet have
@@ -1826,6 +1830,9 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 			sfe_ipv6_flush_connection(si, c, SFE_SYNC_REASON_FLUSH);
 			return 0;
 		}
+
+		iph = (struct sfe_ipv6_ip_hdr *)skb->data;
+		tcph = (struct sfe_ipv6_tcp_hdr *)(skb->data + ihl);
 
 		/*
 		 * Update ACK according to any SACK option.
@@ -2109,6 +2116,11 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 	struct sfe_ipv6_connection_match *cm;
 	struct sfe_ipv6_connection *c;
 	u8 next_hdr;
+	unsigned int icmp_off;
+	unsigned int emb_ihl;
+
+	icmp_off = ihl;
+	emb_ihl = ihl + sizeof(struct icmp6hdr);
 
 	/*
 	 * Is our packet too short to contain a valid ICMP header?
@@ -2159,7 +2171,8 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 	/*
 	 * Is our embedded IP version wrong?
 	 */
-	icmp_iph = (struct sfe_ipv6_ip_hdr *)(icmph + 1);
+	icmph = (struct icmp6hdr *)(skb->data + icmp_off);
+	icmp_iph = (struct sfe_ipv6_ip_hdr *)(skb->data + emb_ihl);
 	if (unlikely(icmp_iph->version != 6)) {
 		spin_lock_bh(&si->lock);
 		si->exception_events[SFE_IPV6_EXCEPTION_EVENT_ICMP_IPV6_NON_V6]++;
@@ -2176,6 +2189,7 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 	while (unlikely(sfe_ipv6_is_ext_hdr(next_hdr))) {
 		struct sfe_ipv6_ext_hdr *ext_hdr;
 		unsigned int ext_hdr_len;
+		u8 next_hdr_tmp;
 
 		ext_hdr = (struct sfe_ipv6_ext_hdr *)(skb->data + ihl);
 		if (next_hdr == SFE_IPV6_EXT_HDR_FRAG) {
@@ -2196,6 +2210,7 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 		ext_hdr_len = ext_hdr->hdr_len;
 		ext_hdr_len <<= 3;
 		ext_hdr_len += sizeof(struct sfe_ipv6_ext_hdr);
+		next_hdr_tmp = ext_hdr->next_hdr;
 		len -= ext_hdr_len;
 		ihl += ext_hdr_len;
 		/*
@@ -2212,8 +2227,10 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 			return 0;
 		}
 
-		next_hdr = ext_hdr->next_hdr;
+		next_hdr = next_hdr_tmp;
 	}
+
+	icmp_iph = (struct sfe_ipv6_ip_hdr *)(skb->data + emb_ihl);
 
 	/*
 	 * Handle the embedded transport layer header.
@@ -2339,6 +2356,7 @@ int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb)
 	while (unlikely(sfe_ipv6_is_ext_hdr(next_hdr))) {
 		struct sfe_ipv6_ext_hdr *ext_hdr;
 		unsigned int ext_hdr_len;
+		u8 next_hdr_tmp;
 
 		ext_hdr = (struct sfe_ipv6_ext_hdr *)(skb->data + ihl);
 		if (next_hdr == SFE_IPV6_EXT_HDR_FRAG) {
@@ -2359,6 +2377,7 @@ int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb)
 		ext_hdr_len = ext_hdr->hdr_len;
 		ext_hdr_len <<= 3;
 		ext_hdr_len += sizeof(struct sfe_ipv6_ext_hdr);
+		next_hdr_tmp = ext_hdr->next_hdr;
 		ihl += ext_hdr_len;
 		if (!pskb_may_pull(skb, ihl + sizeof(struct sfe_ipv6_ext_hdr))) {
 			spin_lock_bh(&si->lock);
@@ -2371,8 +2390,10 @@ int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb)
 		}
 
 		flush_on_find = true;
-		next_hdr = ext_hdr->next_hdr;
+		next_hdr = next_hdr_tmp;
 	}
+
+	iph = (struct sfe_ipv6_ip_hdr *)skb->data;
 
 	if (IPPROTO_UDP == next_hdr) {
 		return sfe_ipv6_recv_udp(si, skb, dev, len, iph, ihl, flush_on_find);
