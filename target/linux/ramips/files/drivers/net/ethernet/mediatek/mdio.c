@@ -360,14 +360,16 @@ static int fe_phy_connect(struct fe_priv *priv)
 			spin_unlock_irqrestore(&priv->phy->lock, flags);
 		}
 
-		/* phy_node[]/phy[] are keyed by eth-port id, phy_map[] by
-		 * MDIO address. A port may reference a PHY at a different
-		 * address, so the presence of phy_node[i] says nothing about
-		 * the PHY sitting at address i: an else-if here skipped that
-		 * bus PHY entirely. fe_phy_is_port_phy() already filters out
-		 * the case where both slots hold the same object.
+		/* phy_node[]/phy[]/phy_fixed[]/link[] are keyed by eth-port
+		 * id, phy_map[] and phy_attached by MDIO address. A port may
+		 * reference a PHY at a different address. fe_phy_link_adjust()
+		 * can only track one PHY per index, so do not attach a bus PHY
+		 * whose address collides with a port PHY or fixed link slot;
+		 * its state machine callback would otherwise overwrite the
+		 * other link source's cached state.
 		 */
 		if (priv->mii_bus && priv->mii_bus->phy_map[i] &&
+		    !priv->phy->phy[i] && !priv->phy->phy_fixed[i] &&
 		    !fe_phy_is_port_phy(priv,
 					priv->mii_bus->phy_map[i])) {
 			err = phy_init(priv, priv->mii_bus->phy_map[i]);
@@ -454,12 +456,10 @@ static void fe_phy_disconnect(struct fe_priv *priv)
 		struct phy_device *port_phy;
 		struct phy_device *bus_phy;
 
-		/* A fixed-link entry and a bus-scanned PHY at the same index
-		 * are not mutually exclusive: fe_phy_connect() attaches the
-		 * latter whenever phy_node[] is empty, even if phy_fixed[]
-		 * is set. Handle the two states independently so the PHY is
-		 * always detached again; an else-if chain leaked its phy
-		 * core reference and left phy_attached stale for a re-probe.
+		/* fe_phy_connect() keeps a bus PHY out of an index already
+		 * owned by a port PHY or fixed link, but handle both states
+		 * defensively so a stale attachment is detached and
+		 * phy_attached is never left set for a re-probe.
 		 */
 		if (priv->phy->phy_fixed[i]) {
 			spin_lock_irqsave(&priv->phy->lock, flags);
@@ -528,8 +528,8 @@ static void fe_phy_start(struct fe_priv *priv)
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(priv->phy->phy); i++) {
-		/* see fe_phy_disconnect(): a fixed link does not preclude a
-		 * bus-scanned PHY at this index, both states must be handled
+		/* see fe_phy_disconnect(): handle fixed link and PHY state
+		 * independently on every port
 		 */
 		if (priv->phy->phy_fixed[i]) {
 			spin_lock_irqsave(&priv->phy->lock, flags);
