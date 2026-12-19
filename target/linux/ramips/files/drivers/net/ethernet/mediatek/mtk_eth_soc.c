@@ -453,6 +453,7 @@ static void fe_clean_tx(struct fe_priv *priv)
 	}
 
 	netdev_reset_queue(priv->netdev);
+	ring->tx_pending = false;
 }
 
 static int fe_alloc_tx(struct fe_priv *priv)
@@ -462,6 +463,7 @@ static int fe_alloc_tx(struct fe_priv *priv)
 
 	ring->tx_free_idx = 0;
 	ring->tx_next_idx = 0;
+	ring->tx_pending = false;
 	ring->tx_thresh = max((unsigned long)ring->tx_ring_size >> 2,
 			      MAX_SKB_FRAGS);
 
@@ -785,6 +787,16 @@ static inline u32 fe_empty_txd(struct fe_tx_ring *ring)
 			 (ring->tx_ring_size - 1)) - 1);
 }
 
+/* Publish descriptors that were deliberately held back by xmit_more. */
+static inline void fe_tx_flush_pending(struct fe_tx_ring *ring)
+{
+	if (!ring->tx_pending)
+		return;
+
+	fe_reg_w32(ring->tx_next_idx, FE_REG_TX_CTX_IDX0);
+	ring->tx_pending = false;
+}
+
 struct fe_map_state {
 	struct device *dev;
 	struct fe_tx_dma txd;
@@ -977,8 +989,12 @@ next_frag:
 			netif_wake_queue(dev);
 	}
 
-	if (netif_xmit_stopped(netdev_get_tx_queue(dev, 0)) || !head->xmit_more)
+	if (netif_xmit_stopped(netdev_get_tx_queue(dev, 0)) || !head->xmit_more) {
 		fe_reg_w32(ring->tx_next_idx, FE_REG_TX_CTX_IDX0);
+		ring->tx_pending = false;
+	} else {
+		ring->tx_pending = true;
+	}
 
 	return 0;
 
@@ -1126,6 +1142,7 @@ static int fe_start_xmit(struct sk_buff *skb, struct net_device *dev)
 		 * skb_put_padto(), which already called kfree_skb() on this
 		 * skb. Freeing it a second time corrupts the skbuff cache.
 		 */
+		fe_tx_flush_pending(ring);
 		return NETDEV_TX_OK;
 	}
 
@@ -1149,11 +1166,13 @@ static int fe_start_xmit(struct sk_buff *skb, struct net_device *dev)
 			netif_wake_queue(dev);
 		netif_err(priv, tx_queued, dev,
 			  "Tx Ring full when queue awake!\n");
+		fe_tx_flush_pending(ring);
 		return NETDEV_TX_BUSY;
 	}
 
 	if (fe_tx_map_dma(skb, dev, tx_num, ring) < 0) {
 		stats->tx_dropped++;
+		fe_tx_flush_pending(ring);
 		dev_kfree_skb_any(skb);
 	} else {
 		stats->tx_packets++;

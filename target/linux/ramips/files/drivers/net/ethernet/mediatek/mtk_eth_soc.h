@@ -477,6 +477,10 @@ struct fe_tx_ring {
 	u16 tx_free_idx;
 	u16 tx_next_idx;
 	u16 tx_thresh;
+	/* set when TX descriptors were queued with xmit_more and the
+	 * CTX_IDX doorbell has not been rung yet
+	 */
+	bool tx_pending;
 };
 
 struct fe_rx_ring {
