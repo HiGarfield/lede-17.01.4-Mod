@@ -322,7 +322,7 @@ static void esw_rmw(struct rt305x_esw *esw, unsigned reg,
 static u32 rt305x_mii_write(struct rt305x_esw *esw, u32 phy_addr,
 			    u32 phy_register, u32 write_data)
 {
-	unsigned long t_start = jiffies;
+	unsigned long t_start;
 	int ret = 0;
 
 	/* The two busy-waits and the PCR0 command write are one
@@ -334,6 +334,11 @@ static u32 rt305x_mii_write(struct rt305x_esw *esw, u32 phy_addr,
 	 * loop here could spin for seconds and starve every other user.
 	 */
 	mutex_lock(&esw->mii_lock);
+	/* Start the timeout only once the transaction owns the lock:
+	 * waiting behind another multi-second transaction must not be
+	 * reported as a hardware MDIO timeout.
+	 */
+	t_start = jiffies;
 
 	/* NOTE on WT_DONE polarity: the first wait below breaks when
 	 * WT_DONE is *clear*, the second when it is *set*. This is only
