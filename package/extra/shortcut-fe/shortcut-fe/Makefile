@@ -58,6 +58,7 @@ define KernelPackage/shortcut-fe-cm
   KCONFIG:= \
 	   CONFIG_NF_CONNTRACK_CHAIN_EVENTS=y \
 	   CONFIG_NF_CONNTRACK_EVENTS=y \
+	   CONFIG_NF_CONNTRACK_MARK=y \
 	   CONFIG_XFRM=y
 endef
 

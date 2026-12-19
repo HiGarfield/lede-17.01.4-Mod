@@ -767,6 +767,7 @@ static int sfe_cm_conntrack_event(unsigned int events, struct nf_ct_event *item)
 	struct sfe_connection_destroy sid;
 	struct nf_conn *ct = item->ct;
 	struct nf_conntrack_tuple orig_tuple;
+	bool is_v4;
 
 	/*
 	 * If we don't have a conntrack entry then we're done.
@@ -782,14 +783,6 @@ static int sfe_cm_conntrack_event(unsigned int events, struct nf_ct_event *item)
 		return NOTIFY_DONE;
 	}
 #endif
-
-	/*
-	 * We're only interested in destroy events.
-	 */
-	if (unlikely(!(events & (1 << IPCT_DESTROY)))) {
-		DEBUG_TRACE("ignoring non-destroy event\n");
-		return NOTIFY_DONE;
-	}
 
 	orig_tuple = ct->tuplehash[IP_CT_DIR_ORIGINAL].tuple;
 	sid.protocol = (s32)orig_tuple.dst.protonum;
@@ -817,16 +810,43 @@ static int sfe_cm_conntrack_event(unsigned int events, struct nf_ct_event *item)
 	if (likely(nf_ct_l3num(ct) == AF_INET)) {
 		sid.src_ip.ip = (__be32)orig_tuple.src.u3.ip;
 		sid.dest_ip.ip = (__be32)orig_tuple.dst.u3.ip;
-
-		sfe_ipv4_destroy_rule(&sid);
+		is_v4 = true;
 	} else if (likely(nf_ct_l3num(ct) == AF_INET6)) {
 		sid.src_ip.ip6[0] = *((struct sfe_ipv6_addr *)&orig_tuple.src.u3.in6);
 		sid.dest_ip.ip6[0] = *((struct sfe_ipv6_addr *)&orig_tuple.dst.u3.in6);
-
-		sfe_ipv6_destroy_rule(&sid);
+		is_v4 = false;
 	} else {
 		DEBUG_TRACE("ignoring non-IPv4 and non-IPv6 connection\n");
+		return NOTIFY_DONE;
 	}
+
+#ifdef CONFIG_NF_CONNTRACK_MARK
+	/*
+	 * Check for an updated mark
+	 */
+	if (events & (1 << IPCT_MARK)) {
+		struct sfe_connection_mark mark;
+
+		mark.protocol = sid.protocol;
+		mark.src_ip = sid.src_ip;
+		mark.dest_ip = sid.dest_ip;
+		mark.src_port = sid.src_port;
+		mark.dest_port = sid.dest_port;
+		mark.mark = ct->mark;
+
+		is_v4 ? sfe_ipv4_mark_rule(&mark) : sfe_ipv6_mark_rule(&mark);
+	}
+#endif
+
+	/*
+	 * We're only interested in destroy events at this point.
+	 */
+	if (unlikely(!(events & (1 << IPCT_DESTROY)))) {
+		DEBUG_TRACE("ignoring non-destroy event\n");
+		return NOTIFY_DONE;
+	}
+
+	is_v4 ? sfe_ipv4_destroy_rule(&sid) : sfe_ipv6_destroy_rule(&sid);
 
 	return NOTIFY_DONE;
 }

@@ -1500,6 +1500,7 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 		return NOTIFY_DONE;
 	}
 
+#ifdef CONFIG_NF_CONNTRACK_MARK
 	/*
 	 * Check for an updated mark
 	 */
@@ -1516,6 +1517,7 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 		is_v4 ? sfe_ipv4_mark_rule(&mark) : sfe_ipv6_mark_rule(&mark);
 		fast_classifier_update_mark(&mark, is_v4);
 	}
+#endif
 
 	/*
 	 * We're only interested in destroy events at this point
