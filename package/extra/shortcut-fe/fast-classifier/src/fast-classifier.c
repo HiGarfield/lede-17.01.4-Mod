@@ -1145,7 +1145,9 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 		}
 
 		if (conn->offloaded) {
-			is_v4 ? sfe_ipv4_update_rule(conn->sic) : sfe_ipv6_update_rule(conn->sic);
+			if (fast_classifier_update_protocol(conn->sic, conn->ct)) {
+				is_v4 ? sfe_ipv4_update_rule(conn->sic) : sfe_ipv6_update_rule(conn->sic);
+			}
 		}
 		spin_unlock_bh(&sfe_connections_lock);
 
