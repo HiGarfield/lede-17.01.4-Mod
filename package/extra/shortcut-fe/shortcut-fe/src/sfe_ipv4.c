@@ -1561,7 +1561,9 @@ static bool sfe_ipv4_process_tcp_option_sack(const struct sfe_ipv4_tcp_hdr *th, 
 			while (re < size) {
 				u32 sack_re;
 				u8 *sptr = ptr + re;
-				sack_re = (sptr[0] << 24) | (sptr[1] << 16) | (sptr[2] << 8) | sptr[3];
+				sack_re = ((u32)sptr[0] << 24) |
+					  ((u32)sptr[1] << 16) |
+					  ((u32)sptr[2] << 8) | sptr[3];
 				if (sack_re > sack) {
 					sack = sack_re;
 				}
