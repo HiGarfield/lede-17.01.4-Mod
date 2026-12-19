@@ -12,6 +12,8 @@
  *   Copyright (C) 2013-2015 Michael Lee <igvtee@gmail.com>
  */
 
+#include <linux/mutex.h>
+
 #include "mtk_eth_soc.h"
 
 static const char fe_gdma_str[][ETH_GSTRING_LEN] = {
@@ -24,22 +26,28 @@ static int fe_get_settings(struct net_device *dev,
 			   struct ethtool_cmd *cmd)
 {
 	struct fe_priv *priv = netdev_priv(dev);
+	struct phy_device *phydev = priv->phy_dev;
 	int err;
 
-	if (!priv->phy_dev)
+	if (!phydev)
 		goto out_gset;
 
+	/* The PHY state machine holds phydev->lock across its status
+	 * read and field updates; take the same lock so an ethtool read
+	 * cannot race a poll or observe torn link/speed/duplex state.
+	 */
+	mutex_lock(&phydev->lock);
 	/* refresh the state for both attachment styles; the PORT branch
 	 * used to report stale cached values
 	 */
-	err = phy_read_status(priv->phy_dev);
+	err = phy_read_status(phydev);
+	if (!err)
+		err = phy_ethtool_gset(phydev, cmd);
+	mutex_unlock(&phydev->lock);
 	/* an MDIO failure is not a missing PHY: report the real error
 	 * instead of collapsing it into -ENODEV
 	 */
-	if (err)
-		return err;
-
-	return phy_ethtool_gset(priv->phy_dev, cmd);
+	return err;
 
 out_gset:
 	return -ENODEV;
@@ -183,22 +191,28 @@ static void fe_set_msglevel(struct net_device *dev, u32 value)
 static int fe_nway_reset(struct net_device *dev)
 {
 	struct fe_priv *priv = netdev_priv(dev);
+	int err;
 
 	if (!priv->phy_dev)
-		goto out_nway_reset;
+		return -EOPNOTSUPP;
 
-	return genphy_restart_aneg(priv->phy_dev);
-
-out_nway_reset:
-	return -EOPNOTSUPP;
+	/* phy_start_aneg() takes phydev->lock and invokes the PHY
+	 * driver's own config_aneg() callback; genphy_restart_aneg()
+	 * did an unlocked BMCR read-modify-write and bypassed drivers
+	 * with custom aneg configuration.
+	 */
+	err = phy_start_aneg(priv->phy_dev);
+	return err < 0 ? err : 0;
 }
 
 static u32 fe_get_link(struct net_device *dev)
 {
 	struct fe_priv *priv = netdev_priv(dev);
+	struct phy_device *phydev = priv->phy_dev;
+	u32 link;
 	int err;
 
-	if (!priv->phy_dev)
+	if (!phydev)
 		return ethtool_op_get_link(dev);
 
 	/* Refresh for both attachment types. Only the bus-scanned
@@ -208,11 +222,14 @@ static u32 fe_get_link(struct net_device *dev)
 	 * phy_read_status(), which made one ethtool report show a stale
 	 * link alongside freshly read speed and duplex.
 	 */
-	err = phy_read_status(priv->phy_dev);
+	mutex_lock(&phydev->lock);
+	err = phy_read_status(phydev);
+	link = phydev->link;
+	mutex_unlock(&phydev->lock);
 	if (err)
 		return ethtool_op_get_link(dev);
 
-	return priv->phy_dev->link;
+	return link;
 }
 
 static int fe_set_ringparam(struct net_device *dev,
