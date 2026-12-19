@@ -51,6 +51,7 @@ typedef enum fast_classifier_exception {
 	FAST_CL_EXCEPTION_NO_CT,
 	FAST_CL_EXCEPTION_CT_NO_TRACK,
 	FAST_CL_EXCEPTION_CT_NO_CONFIRM,
+	FAST_CL_EXCEPTION_CT_IS_DYING,
 	FAST_CL_EXCEPTION_CT_IS_ALG,
 	FAST_CL_EXCEPTION_IS_IPV4_MCAST,
 	FAST_CL_EXCEPTION_IS_IPV6_MCAST,
@@ -76,6 +77,7 @@ static char *fast_classifier_exception_events_string[FAST_CL_EXCEPTION_MAX] = {
 	"NO_CT",
 	"CT_NO_TRACK",
 	"CT_NO_CONFIRM",
+	"CT_IS_DYING",
 	"CT_IS_ALG",
 	"IS_IPV4_MCAST",
 	"IS_IPV6_MCAST",
@@ -946,6 +948,15 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 	if (!nf_ct_is_confirmed(ct)) {
 		fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_CT_NO_CONFIRM);
 		DEBUG_TRACE("unconfirmed connection\n");
+		return NF_ACCEPT;
+	}
+
+	/*
+	 * Don't process connections that are being destroyed.
+	 */
+	if (unlikely(nf_ct_is_dying(ct))) {
+		fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_CT_IS_DYING);
+		DEBUG_TRACE("dying connection\n");
 		return NF_ACCEPT;
 	}
 

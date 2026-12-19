@@ -47,6 +47,7 @@ typedef enum sfe_cm_exception {
 	SFE_CM_EXCEPTION_NO_CT,
 	SFE_CM_EXCEPTION_CT_NO_TRACK,
 	SFE_CM_EXCEPTION_CT_NO_CONFIRM,
+	SFE_CM_EXCEPTION_CT_IS_DYING,
 	SFE_CM_EXCEPTION_CT_IS_ALG,
 	SFE_CM_EXCEPTION_IS_IPV4_MCAST,
 	SFE_CM_EXCEPTION_IS_IPV6_MCAST,
@@ -69,6 +70,7 @@ static char *sfe_cm_exception_events_string[SFE_CM_EXCEPTION_MAX] = {
 	"NO_CT",
 	"CT_NO_TRACK",
 	"CT_NO_CONFIRM",
+	"CT_IS_DYING",
 	"CT_IS_ALG",
 	"IS_IPV4_MCAST",
 	"IS_IPV6_MCAST",
@@ -413,6 +415,15 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 	if (!nf_ct_is_confirmed(ct)) {
 		sfe_cm_incr_exceptions(SFE_CM_EXCEPTION_CT_NO_CONFIRM);
 		DEBUG_TRACE("unconfirmed connection\n");
+		return NF_ACCEPT;
+	}
+
+	/*
+	 * Don't process connections that are being destroyed.
+	 */
+	if (unlikely(nf_ct_is_dying(ct))) {
+		sfe_cm_incr_exceptions(SFE_CM_EXCEPTION_CT_IS_DYING);
+		DEBUG_TRACE("dying connection\n");
 		return NF_ACCEPT;
 	}
 
