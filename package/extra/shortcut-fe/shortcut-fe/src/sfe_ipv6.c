@@ -1726,6 +1726,10 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	struct sfe_ipv6_connection_match *counter_cm;
 	u32 flags;
 	struct net_device *xmit_dev;
+	u32 saved_max_win = 0;
+	u32 saved_end = 0;
+	u32 saved_counter_max_end = 0;
+	bool tcp_state_updated = false;
 
 	/*
 	 * Is our packet too short to contain a valid UDP header?
@@ -2018,6 +2022,11 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		 * Have we just seen the largest window size yet for this connection?  If yes
 		 * then we need to record the new value.
 		 */
+		saved_max_win = cm->protocol_state.tcp.max_win;
+		saved_end = cm->protocol_state.tcp.end;
+		saved_counter_max_end = counter_cm->protocol_state.tcp.max_end;
+		tcp_state_updated = true;
+
 		scaled_win = ntohs(tcph->window) << cm->protocol_state.tcp.win_scale;
 		scaled_win += (sack - ack);
 		if (unlikely(cm->protocol_state.tcp.max_win < scaled_win)) {
@@ -2052,6 +2061,11 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		DEBUG_TRACE("%px: skb is a cloned skb\n", skb);
 		nskb = skb_copy(skb, GFP_ATOMIC);
 		if (!nskb) {
+			if (tcp_state_updated) {
+				cm->protocol_state.tcp.max_win = saved_max_win;
+				cm->protocol_state.tcp.end = saved_end;
+				counter_cm->protocol_state.tcp.max_end = saved_counter_max_end;
+			}
 			DEBUG_WARN("Failed to unshare the cloned skb\n");
 			si->exception_events[SFE_IPV6_EXCEPTION_EVENT_CLONED_SKB_UNSHARE_ERROR]++;
 			si->packets_not_forwarded++;
