@@ -771,7 +771,15 @@ fast_classifier_offload_genl_msg(struct sk_buff *skb, struct genl_info *info)
 		DEBUG_ERROR("fast-classifier: offload request missing TUPLE attribute\n");
 		return -EINVAL;
 	}
+	if (nla_len(na) < (int)sizeof(*fc_msg)) {
+		DEBUG_ERROR("fast-classifier: offload TUPLE attribute too short\n");
+		return -EINVAL;
+	}
 	fc_msg = nla_data(na);
+	if (fc_msg->ethertype != AF_INET && fc_msg->ethertype != AF_INET6) {
+		DEBUG_ERROR("fast-classifier: unsupported ethertype in offload request: %u\n", fc_msg->ethertype);
+		return -EINVAL;
+	}
 
 	if (fc_msg->ethertype == AF_INET) {
 		DEBUG_TRACE("want to offload: %d-%d, %pI4, %pI4, %d, %d SMAC=%pM DMAC=%pM\n",
