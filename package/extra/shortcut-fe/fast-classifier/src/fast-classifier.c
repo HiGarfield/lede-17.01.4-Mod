@@ -1339,7 +1339,8 @@ fast_classifier_ipv6_post_routing_hook(hooknum, ops, skb, in_unused, out, okfn)
  * fast_classifier_update_mark()
  *	updates the mark for a fast-classifier connection
  */
-static void fast_classifier_update_mark(struct sfe_connection_mark *mark, bool is_v4)
+static void __maybe_unused
+fast_classifier_update_mark(struct sfe_connection_mark *mark, bool is_v4)
 {
 	struct sfe_connection *conn;
 
