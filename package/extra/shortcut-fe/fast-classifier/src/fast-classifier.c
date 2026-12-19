@@ -1071,6 +1071,27 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 #ifdef CONFIG_XFRM
 	sic.original_accel = 1;
 	sic.reply_accel = 1;
+
+	/*
+	 * For packets de-capsulated from xfrm, we still can accelerate it
+	 * on the direction we just received the packet.
+	 */
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0))
+	if (unlikely(skb->sp)) {
+#else
+	if (unlikely(secpath_exists(skb))) {
+#endif
+		if (sic.protocol == IPPROTO_TCP &&
+		    !(sic.flags & SFE_CREATE_FLAG_NO_SEQ_CHECK)) {
+			return NF_ACCEPT;
+		}
+
+		if (CTINFO2DIR(ctinfo) == IP_CT_DIR_ORIGINAL) {
+			sic.reply_accel = 0;
+		} else {
+			sic.original_accel = 0;
+		}
+	}
 #endif
 
 	/*
