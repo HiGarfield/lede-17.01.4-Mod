@@ -1333,6 +1333,7 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	__be16 dest_port;
 	struct sfe_ipv6_connection_match *cm;
 	struct net_device *xmit_dev;
+	struct sk_buff *old_skb = NULL;
 
 	/*
 	 * Is our packet too short to contain a valid UDP header?
@@ -1469,7 +1470,7 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 			return 0;
 		}
 
-		consume_skb(skb);
+		old_skb = skb;
 		skb = nskb;
 
 		/*
@@ -1611,6 +1612,11 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	si->packets_forwarded++;
 	spin_unlock_bh(&si->lock);
 
+	if (old_skb) {
+		/* Drop the conntrack reference outside the connection lock. */
+		consume_skb(old_skb);
+	}
+
 	/*
 	 * We're going to check for GSO flags when we transmit the packet so
 	 * start fetching the necessary cache line now.
@@ -1734,6 +1740,7 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	struct sfe_ipv6_connection_match *counter_cm;
 	u32 flags;
 	struct net_device *xmit_dev;
+	struct sk_buff *old_skb = NULL;
 	u32 saved_max_win = 0;
 	u32 saved_end = 0;
 	u32 saved_counter_max_end = 0;
@@ -2083,7 +2090,7 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 			return 0;
 		}
 
-		consume_skb(skb);
+		old_skb = skb;
 		skb = nskb;
 
 		/*
@@ -2216,6 +2223,11 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 
 	si->packets_forwarded++;
 	spin_unlock_bh(&si->lock);
+
+	if (old_skb) {
+		/* Drop the conntrack reference outside the connection lock. */
+		consume_skb(old_skb);
+	}
 
 	/*
 	 * We're going to check for GSO flags when we transmit the packet so
