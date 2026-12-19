@@ -1317,7 +1317,8 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	/*
 	 * Is our packet too short to contain a valid UDP header?
 	 */
-	if (!pskb_may_pull(skb, (sizeof(struct sfe_ipv6_udp_hdr) + ihl))) {
+	if (unlikely((len < (sizeof(struct sfe_ipv6_udp_hdr) + ihl)) ||
+		     !pskb_may_pull(skb, (sizeof(struct sfe_ipv6_udp_hdr) + ihl)))) {
 		spin_lock_bh(&si->lock);
 		si->exception_events[SFE_IPV6_EXCEPTION_EVENT_UDP_HEADER_INCOMPLETE]++;
 		si->packets_not_forwarded++;
@@ -1712,7 +1713,8 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	/*
 	 * Is our packet too short to contain a valid UDP header?
 	 */
-	if (!pskb_may_pull(skb, (sizeof(struct sfe_ipv6_tcp_hdr) + ihl))) {
+	if (unlikely((len < (sizeof(struct sfe_ipv6_tcp_hdr) + ihl)) ||
+		     !pskb_may_pull(skb, (sizeof(struct sfe_ipv6_tcp_hdr) + ihl)))) {
 		spin_lock_bh(&si->lock);
 		si->exception_events[SFE_IPV6_EXCEPTION_EVENT_TCP_HEADER_INCOMPLETE]++;
 		si->packets_not_forwarded++;
@@ -2225,8 +2227,8 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 	/*
 	 * Is our packet too short to contain a valid ICMP header?
 	 */
-	len -= ihl;
-	if (!pskb_may_pull(skb, ihl + sizeof(struct icmp6hdr))) {
+	if (unlikely((len < (ihl + sizeof(struct icmp6hdr))) ||
+		     !pskb_may_pull(skb, ihl + sizeof(struct icmp6hdr)))) {
 		spin_lock_bh(&si->lock);
 		si->exception_events[SFE_IPV6_EXCEPTION_EVENT_ICMP_HEADER_INCOMPLETE]++;
 		si->packets_not_forwarded++;
@@ -2235,6 +2237,7 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 		DEBUG_TRACE("packet too short for ICMP header\n");
 		return 0;
 	}
+	len -= ihl;
 
 	/*
 	 * We only handle "destination unreachable" and "time exceeded" messages.
@@ -2258,7 +2261,8 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 	 */
 	len -= sizeof(struct icmp6hdr);
 	ihl += sizeof(struct icmp6hdr);
-	if (!pskb_may_pull(skb, ihl + sizeof(struct sfe_ipv6_ip_hdr) + sizeof(struct sfe_ipv6_ext_hdr))) {
+	if (unlikely((len < (sizeof(struct sfe_ipv6_ip_hdr) + sizeof(struct sfe_ipv6_ext_hdr))) ||
+		     !pskb_may_pull(skb, ihl + sizeof(struct sfe_ipv6_ip_hdr) + sizeof(struct sfe_ipv6_ext_hdr)))) {
 		spin_lock_bh(&si->lock);
 		si->exception_events[SFE_IPV6_EXCEPTION_EVENT_ICMP_IPV6_HEADER_INCOMPLETE]++;
 		si->packets_not_forwarded++;
@@ -2291,6 +2295,16 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 		unsigned int ext_hdr_len;
 		u8 next_hdr_tmp;
 
+		if (unlikely(len < sizeof(struct sfe_ipv6_ext_hdr))) {
+			spin_lock_bh(&si->lock);
+			si->exception_events[SFE_IPV6_EXCEPTION_EVENT_HEADER_INCOMPLETE]++;
+			si->packets_not_forwarded++;
+			spin_unlock_bh(&si->lock);
+
+			DEBUG_TRACE("extension header %d not completed\n", next_hdr);
+			return 0;
+		}
+
 		ext_hdr = (struct sfe_ipv6_ext_hdr *)(skb->data + ihl);
 		if (next_hdr == SFE_IPV6_EXT_HDR_FRAG) {
 			struct sfe_ipv6_frag_hdr *frag_hdr = (struct sfe_ipv6_frag_hdr *)ext_hdr;
@@ -2309,13 +2323,19 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 
 		ext_hdr_len = sfe_ipv6_ext_hdr_len(next_hdr, ext_hdr);
 		next_hdr_tmp = ext_hdr->next_hdr;
+		if (unlikely(ext_hdr_len > len)) {
+			spin_lock_bh(&si->lock);
+			si->exception_events[SFE_IPV6_EXCEPTION_EVENT_HEADER_INCOMPLETE]++;
+			si->packets_not_forwarded++;
+			spin_unlock_bh(&si->lock);
+
+			DEBUG_TRACE("extension header %d not completed\n", next_hdr);
+			return 0;
+		}
 		len -= ext_hdr_len;
 		ihl += ext_hdr_len;
-		/*
-		 * We should have 8 bytes of next header - that's enough to identify
-		 * the connection.
-		 */
-		if (!pskb_may_pull(skb, ihl + sizeof(struct sfe_ipv6_ext_hdr))) {
+		if (unlikely((len < sizeof(struct sfe_ipv6_ext_hdr)) ||
+			     !pskb_may_pull(skb, ihl + sizeof(struct sfe_ipv6_ext_hdr)))) {
 			spin_lock_bh(&si->lock);
 			si->exception_events[SFE_IPV6_EXCEPTION_EVENT_HEADER_INCOMPLETE]++;
 			si->packets_not_forwarded++;
@@ -2450,11 +2470,26 @@ int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb)
 		return 0;
 	}
 
+	/*
+	 * Ignore any trailing padding beyond the IPv6 payload length.
+	 */
+	len = ihl + payload_len;
+
 	next_hdr = iph->nexthdr;
 	while (unlikely(sfe_ipv6_is_ext_hdr(next_hdr))) {
 		struct sfe_ipv6_ext_hdr *ext_hdr;
 		unsigned int ext_hdr_len;
 		u8 next_hdr_tmp;
+
+		if (unlikely(ihl + sizeof(struct sfe_ipv6_ext_hdr) > len)) {
+			spin_lock_bh(&si->lock);
+			si->exception_events[SFE_IPV6_EXCEPTION_EVENT_HEADER_INCOMPLETE]++;
+			si->packets_not_forwarded++;
+			spin_unlock_bh(&si->lock);
+
+			DEBUG_TRACE("extension header %d not completed\n", next_hdr);
+			return 0;
+		}
 
 		ext_hdr = (struct sfe_ipv6_ext_hdr *)(skb->data + ihl);
 		if (next_hdr == SFE_IPV6_EXT_HDR_FRAG) {
@@ -2474,8 +2509,18 @@ int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb)
 
 		ext_hdr_len = sfe_ipv6_ext_hdr_len(next_hdr, ext_hdr);
 		next_hdr_tmp = ext_hdr->next_hdr;
+		if (unlikely(ext_hdr_len > (len - ihl))) {
+			spin_lock_bh(&si->lock);
+			si->exception_events[SFE_IPV6_EXCEPTION_EVENT_HEADER_INCOMPLETE]++;
+			si->packets_not_forwarded++;
+			spin_unlock_bh(&si->lock);
+
+			DEBUG_TRACE("extension header %d not completed\n", next_hdr);
+			return 0;
+		}
 		ihl += ext_hdr_len;
-		if (!pskb_may_pull(skb, ihl + sizeof(struct sfe_ipv6_ext_hdr))) {
+		if (unlikely((len - ihl < sizeof(struct sfe_ipv6_ext_hdr)) ||
+			     !pskb_may_pull(skb, ihl + sizeof(struct sfe_ipv6_ext_hdr)))) {
 			spin_lock_bh(&si->lock);
 			si->exception_events[SFE_IPV6_EXCEPTION_EVENT_HEADER_INCOMPLETE]++;
 			si->packets_not_forwarded++;
