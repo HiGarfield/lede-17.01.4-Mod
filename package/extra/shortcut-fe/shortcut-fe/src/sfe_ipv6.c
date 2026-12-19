@@ -1016,21 +1016,25 @@ void sfe_ipv6_mark_rule(struct sfe_connection_mark *mark)
 {
 	struct sfe_ipv6 *si = &__si6;
 	struct sfe_ipv6_connection *c;
+	u32 old_mark = 0;
+	bool found = false;
 
 	spin_lock_bh(&si->lock);
 	c = sfe_ipv6_find_connection(si, mark->protocol,
 				     mark->src_ip.ip6, mark->src_port,
 				     mark->dest_ip.ip6, mark->dest_port);
 	if (c) {
-		WARN_ON((0 != c->mark) && (0 == mark->mark));
+		old_mark = c->mark;
+		WARN_ON((0 != old_mark) && (0 == mark->mark));
 		c->mark = mark->mark;
+		found = true;
 	}
 	spin_unlock_bh(&si->lock);
 
-	if (c) {
+	if (found) {
 		DEBUG_TRACE("Matching connection found for mark, "
 			    "setting from %08x to %08x\n",
-			    c->mark, mark->mark);
+			    old_mark, mark->mark);
 	}
 }
 
