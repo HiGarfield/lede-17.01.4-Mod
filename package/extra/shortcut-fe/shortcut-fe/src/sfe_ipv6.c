@@ -1327,6 +1327,8 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	struct sfe_ipv6_udp_hdr *udph;
 	struct sfe_ipv6_addr *src_ip;
 	struct sfe_ipv6_addr *dest_ip;
+	struct sfe_ipv6_addr src_ip_storage;
+	struct sfe_ipv6_addr dest_ip_storage;
 	__be16 src_port;
 	__be16 dest_port;
 	struct sfe_ipv6_connection_match *cm;
@@ -1353,8 +1355,10 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	 * because we've almost certainly got that in the cache.  We may not yet have
 	 * the UDP header cached though so allow more time for any prefetching.
 	 */
-	src_ip = &iph->saddr;
-	dest_ip = &iph->daddr;
+	src_ip_storage = iph->saddr;
+	dest_ip_storage = iph->daddr;
+	src_ip = &src_ip_storage;
+	dest_ip = &dest_ip_storage;
 
 	udph = (struct sfe_ipv6_udp_hdr *)(skb->data + ihl);
 	src_port = udph->source;
@@ -1722,6 +1726,8 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	struct sfe_ipv6_tcp_hdr *tcph;
 	struct sfe_ipv6_addr *src_ip;
 	struct sfe_ipv6_addr *dest_ip;
+	struct sfe_ipv6_addr src_ip_storage;
+	struct sfe_ipv6_addr dest_ip_storage;
 	__be16 src_port;
 	__be16 dest_port;
 	struct sfe_ipv6_connection_match *cm;
@@ -1754,8 +1760,10 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	 * because we've almost certainly got that in the cache.  We may not yet have
 	 * the TCP header cached though so allow more time for any prefetching.
 	 */
-	src_ip = &iph->saddr;
-	dest_ip = &iph->daddr;
+	src_ip_storage = iph->saddr;
+	dest_ip_storage = iph->daddr;
+	src_ip = &src_ip_storage;
+	dest_ip = &dest_ip_storage;
 
 	tcph = (struct sfe_ipv6_tcp_hdr *)(skb->data + ihl);
 	src_port = tcph->source;
@@ -2247,6 +2255,8 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 	struct sfe_ipv6_tcp_hdr *icmp_tcph;
 	struct sfe_ipv6_addr *src_ip;
 	struct sfe_ipv6_addr *dest_ip;
+	struct sfe_ipv6_addr src_ip_storage;
+	struct sfe_ipv6_addr dest_ip_storage;
 	__be16 src_port;
 	__be16 dest_port;
 	struct sfe_ipv6_connection_match *cm;
@@ -2410,8 +2420,10 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 		return 0;
 	}
 
-	src_ip = &icmp_iph->saddr;
-	dest_ip = &icmp_iph->daddr;
+	src_ip_storage = icmp_iph->saddr;
+	dest_ip_storage = icmp_iph->daddr;
+	src_ip = &src_ip_storage;
+	dest_ip = &dest_ip_storage;
 
 	spin_lock_bh(&si->lock);
 
