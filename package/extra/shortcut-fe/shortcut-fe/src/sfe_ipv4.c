@@ -3311,7 +3311,8 @@ static bool sfe_ipv4_debug_dev_read_exceptions_exception(struct sfe_ipv4 *si, ch
 	u64 ct;
 
 	spin_lock_bh(&si->lock);
-	ct = si->exception_events64[ws->iter_exception];
+	ct = si->exception_events64[ws->iter_exception] +
+	     si->exception_events[ws->iter_exception];
 	spin_unlock_bh(&si->lock);
 
 	if (ct) {
