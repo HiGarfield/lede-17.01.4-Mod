@@ -3536,7 +3536,7 @@ static ssize_t sfe_ipv6_set_flow_cookie(struct device *dev,
 	struct sfe_ipv6 *si = &__si6;
 	long val;
 
-	if (strict_strtol(buf, 0, &val) || ((int)val != val)) {
+	if (kstrtol(buf, 0, &val) || ((int)val != val)) {
 		return -EINVAL;
 	}
 
