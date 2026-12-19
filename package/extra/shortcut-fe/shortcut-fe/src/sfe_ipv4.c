@@ -2368,7 +2368,7 @@ int sfe_ipv4_recv(struct net_device *dev, struct sk_buff *skb)
 	ihl = iph->ihl << 2;
 	ip_options = unlikely(ihl != sizeof(struct sfe_ipv4_ip_hdr)) ? true : false;
 	if (unlikely(ip_options)) {
-		if (unlikely(len < ihl)) {
+		if (unlikely(len < ihl || ihl < sizeof(struct sfe_ipv4_ip_hdr))) {
 			spin_lock_bh(&si->lock);
 			si->exception_events[SFE_IPV4_EXCEPTION_EVENT_IP_OPTIONS_INCOMPLETE]++;
 			si->packets_not_forwarded++;
