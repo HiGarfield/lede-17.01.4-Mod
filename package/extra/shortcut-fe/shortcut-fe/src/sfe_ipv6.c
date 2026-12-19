@@ -1813,8 +1813,8 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		 * parse any TCP options as those are accessed directly from the packet
 		 * data.
 		 */
-		if (unlikely((len < (data_offs + sizeof(struct sfe_ipv6_ip_hdr)))
-			     || !pskb_may_pull(skb, sizeof(struct sfe_ipv6_ip_hdr) + data_offs))) {
+		if (unlikely((len < (data_offs + ihl))
+			     || !pskb_may_pull(skb, ihl + data_offs))) {
 			struct sfe_ipv6_connection *c = cm->connection;
 			sfe_ipv6_remove_connection(si, c);
 			si->exception_events[SFE_IPV6_EXCEPTION_EVENT_TCP_BIG_DATA_OFFS]++;
