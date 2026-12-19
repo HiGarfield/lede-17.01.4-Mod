@@ -451,6 +451,13 @@ void mtk_gsw_cleanup(struct fe_priv *priv)
 	if (gsw->irq && owner)
 		free_irq(gsw->irq, owner);
 
+	/* Unregister switch devices before dropping the back-pointers:
+	 * a concurrent GSW remove() with gsw->priv == NULL would skip
+	 * fe_unregister_switches() and let devres free the mapping while
+	 * switch_dev objects still reference it.
+	 */
+	fe_unregister_switches(priv);
+
 	/* The FE netdev and its fe_priv are freed shortly after
 	 * ndo_uninit(). Clear the back-pointer unconditionally, also on
 	 * boards without a switch irq, or a later gsw remove() would
