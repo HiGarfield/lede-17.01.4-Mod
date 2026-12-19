@@ -51,7 +51,8 @@ static int fe_set_settings(struct net_device *dev,
 	struct fe_priv *priv = netdev_priv(dev);
 	struct phy_device *new_phy = NULL;
 	unsigned long flags;
-	int i;
+	u32 new_flags = 0;
+	int ret, i;
 
 	/* cmd->phy_address is an MDIO bus address, not an eth-port id.
 	 * The eight-slot phy[]/phy_node[]/link[]/speed[] arrays are keyed
@@ -94,7 +95,7 @@ static int fe_set_settings(struct net_device *dev,
 			if (priv->phy->phy[i] &&
 			    priv->phy->phy[i]->addr == cmd->phy_address) {
 				new_phy = priv->phy->phy[i];
-				priv->phy_flags = FE_PHY_FLAG_PORT;
+				new_flags = FE_PHY_FLAG_PORT;
 				break;
 			}
 		}
@@ -113,21 +114,32 @@ static int fe_set_settings(struct net_device *dev,
 		    priv->mii_bus->phy_map[cmd->phy_address] &&
 		    test_bit(cmd->phy_address, &priv->phy->phy_attached)) {
 			new_phy = priv->mii_bus->phy_map[cmd->phy_address];
-			priv->phy_flags = FE_PHY_FLAG_ATTACH;
+			new_flags = FE_PHY_FLAG_ATTACH;
 		}
 
 		if (!new_phy) {
 			spin_unlock_irqrestore(&priv->phy->lock, flags);
 			goto out_sset;
 		}
-		priv->phy_dev = new_phy;
 		spin_unlock_irqrestore(&priv->phy->lock, flags);
 
-		/* A concurrent switch can replace priv->phy_dev as soon as
-		 * the lock is released; apply the settings to the PHY that
-		 * was just selected, not to whatever is published now.
+		/* Validate and apply the settings to the PHY that was
+		 * selected before publishing it as priv->phy_dev. A failed
+		 * phy_ethtool_sset() must not leave the selection pointing
+		 * at a different PHY than before the rejected request.
+		 * RTNL serialises ethtool ioctls and device teardown, so
+		 * the snapshot cannot be detached while sset runs.
 		 */
-		return phy_ethtool_sset(new_phy, cmd);
+		ret = phy_ethtool_sset(new_phy, cmd);
+		if (ret)
+			return ret;
+
+		spin_lock_irqsave(&priv->phy->lock, flags);
+		priv->phy_dev = new_phy;
+		priv->phy_flags = new_flags;
+		spin_unlock_irqrestore(&priv->phy->lock, flags);
+
+		return 0;
 	}
 
 	return phy_ethtool_sset(priv->phy_dev, cmd);
