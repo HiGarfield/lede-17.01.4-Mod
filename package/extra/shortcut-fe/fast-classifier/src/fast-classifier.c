@@ -2058,12 +2058,6 @@ static void __exit fast_classifier_exit(void)
 	 */
 	synchronize_rcu();
 
-	/*
-	 * Destroy all connections.
-	 */
-	sfe_ipv4_destroy_all_rules_for_dev(NULL);
-	sfe_ipv6_destroy_all_rules_for_dev(NULL);
-
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0))
 	result = genl_unregister_ops(&fast_classifier_gnl_family, fast_classifier_gnl_ops);
 	if (result != 0) {
@@ -2084,6 +2078,12 @@ static void __exit fast_classifier_exit(void)
 	unregister_inet6addr_notifier(&sc->inet6_notifier);
 	unregister_inetaddr_notifier(&sc->inet_notifier);
 	unregister_netdevice_notifier(&sc->dev_notifier);
+
+	/*
+	 * Destroy all connections now that no new ones can be created.
+	 */
+	sfe_ipv4_destroy_all_rules_for_dev(NULL);
+	sfe_ipv6_destroy_all_rules_for_dev(NULL);
 
 	kobject_put(sc->sys_fast_classifier);
 }

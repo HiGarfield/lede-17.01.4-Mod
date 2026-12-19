@@ -1213,12 +1213,6 @@ static void __exit sfe_cm_exit(void)
 	 */
 	synchronize_rcu();
 
-	/*
-	 * Destroy all connections.
-	 */
-	sfe_ipv4_destroy_all_rules_for_dev(NULL);
-	sfe_ipv6_destroy_all_rules_for_dev(NULL);
-
 #ifdef CONFIG_NF_CONNTRACK_EVENTS
 	nf_conntrack_unregister_notifier(&init_net, &sfe_cm_conntrack_notifier);
 #endif
@@ -1231,6 +1225,12 @@ static void __exit sfe_cm_exit(void)
 	unregister_inet6addr_notifier(&sc->inet6_notifier);
 	unregister_inetaddr_notifier(&sc->inet_notifier);
 	unregister_netdevice_notifier(&sc->dev_notifier);
+
+	/*
+	 * Destroy all connections now that no new ones can be created.
+	 */
+	sfe_ipv4_destroy_all_rules_for_dev(NULL);
+	sfe_ipv6_destroy_all_rules_for_dev(NULL);
 
 	sysfs_remove_file(sc->sys_sfe_cm, &sfe_cm_exceptions_attr.attr);
 	kobject_put(sc->sys_sfe_cm);
