@@ -3482,11 +3482,14 @@ int sfe_ipv6_register_flow_cookie_cb(sfe_ipv6_flow_cookie_set_func_t cb)
 
 	BUG_ON(!cb);
 
+	spin_lock_bh(&si->lock);
 	if (si->flow_cookie_set_func) {
+		spin_unlock_bh(&si->lock);
 		return -1;
 	}
 
 	rcu_assign_pointer(si->flow_cookie_set_func, cb);
+	spin_unlock_bh(&si->lock);
 	return 0;
 }
 
@@ -3500,7 +3503,9 @@ int sfe_ipv6_unregister_flow_cookie_cb(sfe_ipv6_flow_cookie_set_func_t cb)
 {
 	struct sfe_ipv6 *si = &__si6;
 
+	spin_lock_bh(&si->lock);
 	RCU_INIT_POINTER(si->flow_cookie_set_func, NULL);
+	spin_unlock_bh(&si->lock);
 	return 0;
 }
 
