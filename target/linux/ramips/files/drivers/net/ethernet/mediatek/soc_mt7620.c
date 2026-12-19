@@ -201,6 +201,22 @@ static void mt7620_auto_poll(struct mt7620_gsw *gsw)
 		(msb << 8) | lsb, ESW_PHY_POLLING);
 }
 
+static void mt7620_retract_link(struct fe_priv *priv, int id)
+{
+	unsigned long flags;
+
+	/* Drop the rejected fixed-link description and retract both the
+	 * software link state and the netdev carrier, matching the RT2880
+	 * rejection path.
+	 */
+	priv->phy->phy_fixed[id] = NULL;
+	spin_lock_irqsave(&priv->phy->lock, flags);
+	priv->link[id] = 0;
+	if (priv->soc->mdio_adjust_link)
+		priv->soc->mdio_adjust_link(priv, id);
+	spin_unlock_irqrestore(&priv->phy->lock, flags);
+}
+
 static void mt7620_port_init_locked(struct fe_priv *priv,
 				    struct device_node *np)
 {
@@ -242,7 +258,7 @@ static void mt7620_port_init_locked(struct fe_priv *priv,
 	if (priv->phy->phy_fixed[id] &&
 	    (size != (4 * sizeof(*priv->phy->phy_fixed[id])))) {
 		pr_err("%s: invalid fixed link property\n", np->name);
-		priv->phy->phy_fixed[id] = NULL;
+		mt7620_retract_link(priv, id);
 		return;
 	}
 
@@ -376,10 +392,7 @@ invalid_fixed_link:
 		/* Drop the bad description and make sure a previous
 		 * ndo_init's link state cannot stay up for a rejected port.
 		 */
-		priv->phy->phy_fixed[id] = 0;
-		spin_lock_irqsave(&priv->phy->lock, flags);
-		priv->link[id] = 0;
-		spin_unlock_irqrestore(&priv->phy->lock, flags);
+		mt7620_retract_link(priv, id);
 		return;
 	}
 
