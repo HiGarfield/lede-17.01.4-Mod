@@ -1089,6 +1089,10 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 
 		if (!conn->offloaded) {
 			if (conn->offload_permit || conn->hits >= offload_at_pkts) {
+				struct fast_classifier_tuple fc_msg;
+				struct sfe_connection_create *p_sic = conn->sic;
+				bool offloaded = false;
+
 				DEBUG_TRACE("OFFLOADING CONNECTION, TOO MANY HITS\n");
 
 				if (fast_classifier_update_protocol(conn->sic, conn->ct) == 0) {
@@ -1099,39 +1103,39 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 				}
 
 				DEBUG_TRACE("INFO: calling sfe rule creation!\n");
-				spin_unlock_bh(&sfe_connections_lock);
-
 				ret = is_v4 ? sfe_ipv4_create_rule(conn->sic) : sfe_ipv6_create_rule(conn->sic);
 				if ((ret == 0) || (ret == -EADDRINUSE)) {
-					struct fast_classifier_tuple fc_msg;
-
 					if (is_v4) {
 						fc_msg.ethertype = AF_INET;
-						fc_msg.src_saddr.in = *((struct in_addr *)&sic.src_ip);
-						fc_msg.dst_saddr.in = *((struct in_addr *)&sic.dest_ip_xlate);
+						fc_msg.src_saddr.in = *((struct in_addr *)&p_sic->src_ip);
+						fc_msg.dst_saddr.in = *((struct in_addr *)&p_sic->dest_ip_xlate);
 					} else {
 						fc_msg.ethertype = AF_INET6;
-						fc_msg.src_saddr.in6 = *((struct in6_addr *)&sic.src_ip);
-						fc_msg.dst_saddr.in6 = *((struct in6_addr *)&sic.dest_ip_xlate);
+						fc_msg.src_saddr.in6 = *((struct in6_addr *)&p_sic->src_ip);
+						fc_msg.dst_saddr.in6 = *((struct in6_addr *)&p_sic->dest_ip_xlate);
 					}
 
-					fc_msg.proto = sic.protocol;
-					fc_msg.sport = sic.src_port;
-					fc_msg.dport = sic.dest_port_xlate;
+					fc_msg.proto = p_sic->protocol;
+					fc_msg.sport = p_sic->src_port;
+					fc_msg.dport = p_sic->dest_port_xlate;
 					memcpy(fc_msg.smac, conn->smac, ETH_ALEN);
 					memcpy(fc_msg.dmac, conn->dmac, ETH_ALEN);
-					fast_classifier_send_genl_msg(FAST_CLASSIFIER_C_OFFLOADED, &fc_msg);
 					conn->offloaded = 1;
+					offloaded = true;
 				}
 
+				spin_unlock_bh(&sfe_connections_lock);
+				if (offloaded) {
+					fast_classifier_send_genl_msg(FAST_CLASSIFIER_C_OFFLOADED, &fc_msg);
+				}
 				return NF_ACCEPT;
 			}
 		}
 
-		spin_unlock_bh(&sfe_connections_lock);
 		if (conn->offloaded) {
 			is_v4 ? sfe_ipv4_update_rule(conn->sic) : sfe_ipv6_update_rule(conn->sic);
 		}
+		spin_unlock_bh(&sfe_connections_lock);
 
 		DEBUG_TRACE("FOUND, SKIPPING\n");
 		fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_WAIT_FOR_ACCELERATION);
