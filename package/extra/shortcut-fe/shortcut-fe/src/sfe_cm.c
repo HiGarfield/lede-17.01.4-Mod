@@ -1231,6 +1231,13 @@ static void __exit sfe_cm_exit(void)
 
 #ifdef CONFIG_NF_CONNTRACK_EVENTS
 	nf_conntrack_unregister_notifier(&init_net, &sfe_cm_conntrack_notifier);
+#ifndef CONFIG_NF_CONNTRACK_CHAIN_EVENTS
+	/*
+	 * On kernels without chain events, nf_conntrack_unregister_notifier()
+	 * only clears the callback pointer; wait for callbacks already in flight.
+	 */
+	synchronize_rcu();
+#endif
 #endif
 
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 13, 0))

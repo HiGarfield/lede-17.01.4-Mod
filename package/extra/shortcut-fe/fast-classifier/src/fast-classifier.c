@@ -2219,6 +2219,13 @@ static void __exit fast_classifier_exit(void)
 
 #ifdef CONFIG_NF_CONNTRACK_EVENTS
 	nf_conntrack_unregister_notifier(&init_net, &fast_classifier_conntrack_notifier);
+#ifndef CONFIG_NF_CONNTRACK_CHAIN_EVENTS
+	/*
+	 * On kernels without chain events, nf_conntrack_unregister_notifier()
+	 * only clears the callback pointer; wait for callbacks already in flight.
+	 */
+	synchronize_rcu();
+#endif
 #endif
 	nf_unregister_hooks(fast_classifier_ops_post_routing, ARRAY_SIZE(fast_classifier_ops_post_routing));
 
