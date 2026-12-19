@@ -408,7 +408,7 @@ invalid_fixed_link:
 		 * succeeded -- fe_connect_phy_node() already dropped the
 		 * node on failure.
 		 */
-		if (fe_connect_phy_node(priv, priv->phy->phy_node[id], id))
+		if (fe_connect_phy_node(priv, priv->phy->phy_node[id], np, id))
 			return;
 
 		mtk_switch_w32(gsw, val, GSW_REG_PORT_PMCR(id));

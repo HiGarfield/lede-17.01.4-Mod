@@ -418,7 +418,7 @@ invalid_fixed_link:
 		 * problem 7bada2a1 fixed for mt7620_port_init().
 		 */
 		int err = fe_connect_phy_node(priv,
-					      priv->phy->phy_node[0], 0);
+					      priv->phy->phy_node[0], np, 0);
 
 		if (err)
 			dev_err(priv->dev, "failed to connect PHY: %d\n", err);

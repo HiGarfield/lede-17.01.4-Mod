@@ -142,8 +142,37 @@ static void fe_phy_forget_node(struct fe_priv *priv,
 	}
 }
 
+/* Resolve the MAC/PHY interface mode from the DT. Older bindings put
+ * phy-mode on the ethernet node (with a phy-handle directly on it),
+ * newer ones put it on the eth-port node, and some boards also repeat
+ * it on the PHY child node. Consult all three locations.
+ */
+static int fe_get_phy_mode(struct fe_priv *priv, struct device_node *phy_node,
+			   struct device_node *port_np)
+{
+	int mode;
+
+	if (phy_node) {
+		mode = of_get_phy_mode(phy_node);
+		if (mode >= 0)
+			return mode;
+	}
+	if (port_np) {
+		mode = of_get_phy_mode(port_np);
+		if (mode >= 0)
+			return mode;
+	}
+	if (priv->dev->of_node) {
+		mode = of_get_phy_mode(priv->dev->of_node);
+		if (mode >= 0)
+			return mode;
+	}
+
+	return -ENODEV;
+}
+
 int fe_connect_phy_node(struct fe_priv *priv, struct device_node *phy_node,
-			int port)
+			struct device_node *port_np, int port)
 {
 	struct phy_device *phydev;
 	unsigned long flags;
@@ -192,7 +221,7 @@ int fe_connect_phy_node(struct fe_priv *priv, struct device_node *phy_node,
 	}
 	spin_unlock_irqrestore(&priv->phy->lock, flags);
 
-	phy_mode = of_get_phy_mode(phy_node);
+	phy_mode = fe_get_phy_mode(priv, phy_node, port_np);
 	if (phy_mode < 0) {
 		dev_err(priv->dev, "incorrect phy-mode %d\n", phy_mode);
 		fe_phy_forget_node(priv, phy_node, port);
@@ -234,15 +263,12 @@ static int phy_init(struct fe_priv *priv, struct phy_device *phy)
 	struct phy_device *p;
 	int phy_mode, err;
 
-	/* honour the phy-mode from the PHY's own DT node instead of
-	 * hardcoding MII: RGMII/RMII boards would otherwise attach
-	 * with the wrong interface mode
+	/* Honour the phy-mode from the PHY's DT node when present, then
+	 * fall back to the MAC/ethernet node for boards whose PHY child
+	 * only declares "reg" (for example HPM.dts). A truly undocumented
+	 * bus-scanned PHY has no DT node at all and keeps the MII default.
 	 */
-	/* This is the fallback path for PHYs that the bus scan found and
-	 * that therefore have no DT node: their dev.of_node is NULL and
-	 * handing NULL to the OF accessors dereferences it.
-	 */
-	phy_mode = phy->dev.of_node ? of_get_phy_mode(phy->dev.of_node) : -ENODEV;
+	phy_mode = fe_get_phy_mode(priv, phy->dev.of_node, NULL);
 	if (phy_mode < 0)
 		phy_mode = PHY_INTERFACE_MODE_MII;
 
