@@ -466,7 +466,7 @@ static u32 fc_conn_hash(sfe_ip_addr_t *saddr, sfe_ip_addr_t *daddr,
 		hash ^= ((u32 *)saddr)[idx] ^ ((u32 *)daddr)[idx];
 	}
 
-	return hash ^ (sport | (dport << 16));
+	return hash ^ ((u32)sport | ((u32)dport << 16));
 }
 
 /*
