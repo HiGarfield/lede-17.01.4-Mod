@@ -1817,7 +1817,7 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 		 * parse any TCP options as those are accessed directly from the packet
 		 * data.
 		 */
-		if (unlikely((len < (data_offs + sizeof(struct sfe_ipv4_ip_hdr)))
+		if (unlikely((len < (data_offs + ihl))
 			     || !pskb_may_pull(skb, ihl + data_offs))) {
 			struct sfe_ipv4_connection *c = cm->connection;
 			sfe_ipv4_remove_sfe_ipv4_connection(si, c);
@@ -1851,7 +1851,7 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 			return 0;
 		}
 
-		data_offs += sizeof(struct sfe_ipv4_ip_hdr);
+		data_offs += ihl;
 
 		end = seq + len - data_offs;
 

@@ -1959,7 +1959,7 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 			return 0;
 		}
 
-		data_offs += sizeof(struct sfe_ipv6_ip_hdr);
+		data_offs += ihl;
 
 		end = seq + len - data_offs;
 
