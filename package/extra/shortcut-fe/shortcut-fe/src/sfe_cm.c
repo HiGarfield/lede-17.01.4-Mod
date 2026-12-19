@@ -333,6 +333,8 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 	struct sk_buff *tmp_skb = NULL;
 	SFE_NF_CONN_ACCT(acct);
 
+	memset(&sic, 0, sizeof(sic));
+
 	/*
 	 * Don't process broadcast or multicast packets.
 	 */
@@ -612,6 +614,8 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 		sic.src_priority = sic.dest_priority;
 		sic.flags |= SFE_CREATE_FLAG_REMARK_PRIORITY;
 	}
+
+	sic.mark = skb->mark;
 
 	/*
 	 * Get the net device and MAC addresses that correspond to the various source and
