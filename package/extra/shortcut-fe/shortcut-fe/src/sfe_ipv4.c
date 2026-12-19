@@ -1206,6 +1206,8 @@ static int sfe_ipv4_recv_udp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 		return 0;
 	}
 
+	iph = (struct sfe_ipv4_ip_hdr *)skb->data;
+
 	/*
 	 * Read the IP address and port information.  Read the IP header data first
 	 * because we've almost certainly got that in the cache.  We may not yet have
@@ -1595,6 +1597,8 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 		return 0;
 	}
 
+	iph = (struct sfe_ipv4_ip_hdr *)skb->data;
+
 	/*
 	 * Read the IP address and port information.  Read the IP header data first
 	 * because we've almost certainly got that in the cache.  We may not yet have
@@ -1788,6 +1792,9 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 			sfe_ipv4_flush_sfe_ipv4_connection(si, c, SFE_SYNC_REASON_FLUSH);
 			return 0;
 		}
+
+		iph = (struct sfe_ipv4_ip_hdr *)skb->data;
+		tcph = (struct sfe_ipv4_tcp_hdr *)(skb->data + ihl);
 
 		/*
 		 * Update ACK according to any SACK option.
@@ -2137,6 +2144,7 @@ static int sfe_ipv4_recv_icmp(struct sfe_ipv4 *si, struct sk_buff *skb, struct n
 	/*
 	 * Is our embedded IP version wrong?
 	 */
+	icmph = (struct icmphdr *)(skb->data + ihl);
 	icmp_iph = (struct sfe_ipv4_ip_hdr *)(icmph + 1);
 	if (unlikely(icmp_iph->version != 4)) {
 		spin_lock_bh(&si->lock);
@@ -2174,6 +2182,8 @@ static int sfe_ipv4_recv_icmp(struct sfe_ipv4 *si, struct sk_buff *skb, struct n
 		return 0;
 	}
 
+	icmph = (struct icmphdr *)(skb->data + ihl);
+	icmp_iph = (struct sfe_ipv4_ip_hdr *)(icmph + 1);
 	len -= icmp_ihl;
 	icmp_trans_h = ((u32 *)icmp_iph) + icmp_ihl_words;
 
@@ -2197,6 +2207,9 @@ static int sfe_ipv4_recv_icmp(struct sfe_ipv4 *si, struct sk_buff *skb, struct n
 			return 0;
 		}
 
+		icmph = (struct icmphdr *)(skb->data + ihl);
+		icmp_iph = (struct sfe_ipv4_ip_hdr *)(icmph + 1);
+		icmp_trans_h = ((u32 *)icmp_iph) + icmp_ihl_words;
 		icmp_udph = (struct sfe_ipv4_udp_hdr *)icmp_trans_h;
 		src_port = icmp_udph->source;
 		dest_port = icmp_udph->dest;
@@ -2218,6 +2231,9 @@ static int sfe_ipv4_recv_icmp(struct sfe_ipv4 *si, struct sk_buff *skb, struct n
 			return 0;
 		}
 
+		icmph = (struct icmphdr *)(skb->data + ihl);
+		icmp_iph = (struct sfe_ipv4_ip_hdr *)(icmph + 1);
+		icmp_trans_h = ((u32 *)icmp_iph) + icmp_ihl_words;
 		icmp_tcph = (struct sfe_ipv4_tcp_hdr *)icmp_trans_h;
 		src_port = icmp_tcph->source;
 		dest_port = icmp_tcph->dest;
