@@ -2722,6 +2722,22 @@ static int fe_change_mtu(struct net_device *dev, int new_mtu)
 	if (new_buf <= 0 || new_buf > RX_DMA_PLEN0_LEN_MASK)
 		return -EINVAL;
 
+	/* fe_jumbo_config() programs the jumbo ceiling in whole KiB units
+	 * and clamps it down to floor(rx_buf_size / 1024). Reject an MTU
+	 * whose largest possible frame does not fit that hardware ceiling
+	 * instead of reporting success and later dropping valid frames.
+	 */
+	{
+		unsigned int max_units = new_buf / 1024;
+		unsigned int max_frame;
+
+		if (max_units < 1)
+			max_units = 1;
+		max_frame = max_units * 1024;
+		if ((unsigned int)new_mtu + FE_RX_ETH_HLEN > max_frame)
+			return -EINVAL;
+	}
+
 	old_mtu = dev->mtu;
 	dev->mtu = new_mtu;
 
