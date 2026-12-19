@@ -623,6 +623,23 @@ sfe_ipv4_find_sfe_ipv4_connection_match(struct sfe_ipv4 *si, struct net_device *
 }
 
 /*
+ * sfe_ipv4_connection_match_valid()
+ *	Check that a connection match entry describes the given packet tuple.
+ */
+static inline bool sfe_ipv4_connection_match_valid(struct sfe_ipv4_connection_match *cm,
+						   struct net_device *dev, u8 protocol,
+						   __be32 src_ip, __be16 src_port,
+						   __be32 dest_ip, __be16 dest_port)
+{
+	return (cm->match_src_port == src_port)
+		&& (cm->match_dest_port == dest_port)
+		&& (cm->match_src_ip == src_ip)
+		&& (cm->match_dest_ip == dest_ip)
+		&& (cm->match_protocol == protocol)
+		&& (cm->match_dev == dev);
+}
+
+/*
  * sfe_ipv4_connection_match_update_summary_stats()
  *	Update the summary stats for a connection match entry.
  */
@@ -1234,7 +1251,8 @@ static int sfe_ipv4_recv_udp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 	 */
 #ifdef CONFIG_NF_FLOW_COOKIE
 	cm = si->sfe_flow_cookie_table[skb->flow_cookie & SFE_FLOW_COOKIE_MASK].match;
-	if (unlikely(!cm)) {
+	if (unlikely(!cm || !sfe_ipv4_connection_match_valid(cm, dev, IPPROTO_UDP,
+							      src_ip, src_port, dest_ip, dest_port))) {
 		cm = sfe_ipv4_find_sfe_ipv4_connection_match(si, dev, IPPROTO_UDP, src_ip, src_port, dest_ip, dest_port);
 	}
 #else
@@ -1638,7 +1656,8 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 	 */
 #ifdef CONFIG_NF_FLOW_COOKIE
 	cm = si->sfe_flow_cookie_table[skb->flow_cookie & SFE_FLOW_COOKIE_MASK].match;
-	if (unlikely(!cm)) {
+	if (unlikely(!cm || !sfe_ipv4_connection_match_valid(cm, dev, IPPROTO_TCP,
+							      src_ip, src_port, dest_ip, dest_port))) {
 		cm = sfe_ipv4_find_sfe_ipv4_connection_match(si, dev, IPPROTO_TCP, src_ip, src_port, dest_ip, dest_port);
 	}
 #else

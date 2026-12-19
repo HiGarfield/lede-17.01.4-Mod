@@ -690,6 +690,23 @@ sfe_ipv6_find_connection_match(struct sfe_ipv6 *si, struct net_device *dev, u8 p
 }
 
 /*
+ * sfe_ipv6_connection_match_valid()
+ *	Check that a connection match entry describes the given packet tuple.
+ */
+static inline bool sfe_ipv6_connection_match_valid(struct sfe_ipv6_connection_match *cm,
+						   struct net_device *dev, u8 protocol,
+						   struct sfe_ipv6_addr *src_ip, __be16 src_port,
+						   struct sfe_ipv6_addr *dest_ip, __be16 dest_port)
+{
+	return (cm->match_src_port == src_port)
+		&& (cm->match_dest_port == dest_port)
+		&& sfe_ipv6_addr_equal(cm->match_src_ip, src_ip)
+		&& sfe_ipv6_addr_equal(cm->match_dest_ip, dest_ip)
+		&& (cm->match_protocol == protocol)
+		&& (cm->match_dev == dev);
+}
+
+/*
  * sfe_ipv6_connection_match_update_summary_stats()
  *	Update the summary stats for a connection match entry.
  */
@@ -1349,7 +1366,8 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	 */
 #ifdef CONFIG_NF_FLOW_COOKIE
 	cm = si->sfe_flow_cookie_table[skb->flow_cookie & SFE_FLOW_COOKIE_MASK].match;
-	if (unlikely(!cm)) {
+	if (unlikely(!cm || !sfe_ipv6_connection_match_valid(cm, dev, IPPROTO_UDP,
+							      src_ip, src_port, dest_ip, dest_port))) {
 		cm = sfe_ipv6_find_connection_match(si, dev, IPPROTO_UDP, src_ip, src_port, dest_ip, dest_port);
 	}
 #else
@@ -1746,7 +1764,8 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	 */
 #ifdef CONFIG_NF_FLOW_COOKIE
 	cm = si->sfe_flow_cookie_table[skb->flow_cookie & SFE_FLOW_COOKIE_MASK].match;
-	if (unlikely(!cm)) {
+	if (unlikely(!cm || !sfe_ipv6_connection_match_valid(cm, dev, IPPROTO_TCP,
+							      src_ip, src_port, dest_ip, dest_port))) {
 		cm = sfe_ipv6_find_connection_match(si, dev, IPPROTO_TCP, src_ip, src_port, dest_ip, dest_port);
 	}
 #else
