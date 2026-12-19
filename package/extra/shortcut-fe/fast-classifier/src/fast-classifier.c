@@ -1722,7 +1722,7 @@ static ssize_t fast_classifier_set_offload_at_pkts(struct device *dev,
 	int ret;
 
 	ret = kstrtol(buf, 0, &new);
-	if (ret == -EINVAL || ((int)new != new))
+	if (ret || ((int)new != new))
 		return -EINVAL;
 
 	offload_at_pkts = new;
@@ -1794,7 +1794,7 @@ static ssize_t fast_classifier_set_skip_bridge_ingress(struct device *dev,
 	int ret;
 
 	ret = kstrtol(buf, 0, &new);
-	if (ret == -EINVAL || ((int)new != new))
+	if (ret || ((int)new != new))
 		return -EINVAL;
 
 	skip_to_bridge_ingress = new ? 1 : 0;
