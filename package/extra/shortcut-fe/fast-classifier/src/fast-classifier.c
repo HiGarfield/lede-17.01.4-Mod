@@ -1341,6 +1341,12 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 	conn->ct = ct;
 
 	/*
+	 * Keep the conntrack entry alive while this connection is cached.
+	 * The offload and update paths dereference conn->ct later.
+	 */
+	nf_conntrack_get(&ct->ct_general);
+
+	/*
 	 * Keep the devices alive while the connection entry is cached. The
 	 * rule creation path dereferences them later from sic.
 	 */
@@ -1348,6 +1354,7 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 	dev_hold(p_sic->dest_dev);
 
 	if (!fast_classifier_add_conn(conn)) {
+		nf_ct_put(conn->ct);
 		dev_put(conn->sic->dest_dev);
 		dev_put(conn->sic->src_dev);
 		kfree(conn->sic);
@@ -1431,6 +1438,7 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 	struct nf_conn *ct = item->ct;
 	struct nf_conntrack_tuple orig_tuple;
 	struct sfe_connection *conn;
+	struct nf_conn *conn_ct = NULL;
 	struct fast_classifier_tuple fc_msg;
 	int offloaded = 0;
 	bool is_v4;
@@ -1549,6 +1557,7 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 	if (conn) {
 		DEBUG_TRACE("Free connection\n");
 
+		conn_ct = conn->ct;
 		hash_del(&conn->hl);
 		sfe_connections_size--;
 		dev_put(conn->sic->dest_dev);
@@ -1562,6 +1571,10 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 	spin_unlock_bh(&sfe_connections_lock);
 
 	is_v4 ? sfe_ipv4_destroy_rule(&sid) : sfe_ipv6_destroy_rule(&sid);
+
+	if (conn_ct) {
+		nf_ct_put(conn_ct);
+	}
 
 	if (offloaded) {
 		fast_classifier_send_genl_msg(FAST_CLASSIFIER_C_DONE, &fc_msg);
@@ -2150,6 +2163,9 @@ exit1:
 static void fast_classifier_free_connections(void)
 {
 	unsigned int i;
+	struct hlist_head free_list;
+
+	INIT_HLIST_HEAD(&free_list);
 
 	spin_lock_bh(&sfe_connections_lock);
 	for (i = 0; i < (1U << FC_CONN_HASH_ORDER); i++) {
@@ -2160,14 +2176,23 @@ static void fast_classifier_free_connections(void)
 
 			conn = hlist_entry(node, struct sfe_connection, hl);
 			hash_del(&conn->hl);
-			dev_put(conn->sic->dest_dev);
-			dev_put(conn->sic->src_dev);
-			kfree(conn->sic);
-			kfree(conn);
+			hlist_add_head(&conn->hl, &free_list);
 		}
 	}
 	sfe_connections_size = 0;
 	spin_unlock_bh(&sfe_connections_lock);
+
+	while (!hlist_empty(&free_list)) {
+		struct sfe_connection *conn;
+
+		conn = hlist_entry(free_list.first, struct sfe_connection, hl);
+		hlist_del(&conn->hl);
+		nf_ct_put(conn->ct);
+		dev_put(conn->sic->dest_dev);
+		dev_put(conn->sic->src_dev);
+		kfree(conn->sic);
+		kfree(conn);
+	}
 }
 
 /*
