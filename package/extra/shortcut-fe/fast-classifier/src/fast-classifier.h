@@ -1,3 +1,6 @@
+#ifndef SHORTCUT_FE_FAST_CLASSIFIER_H
+#define SHORTCUT_FE_FAST_CLASSIFIER_H
+
 /*
  * User space header to send message to the fast classifier
  *
@@ -62,3 +65,5 @@ struct fast_classifier_tuple {
 	unsigned char smac[ETH_ALEN];
 	unsigned char dmac[ETH_ALEN];
 };
+
+#endif /* SHORTCUT_FE_FAST_CLASSIFIER_H */

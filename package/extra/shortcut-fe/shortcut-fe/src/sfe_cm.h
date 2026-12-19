@@ -1,3 +1,6 @@
+#ifndef SHORTCUT_FE_SFE_CM_H
+#define SHORTCUT_FE_SFE_CM_H
+
 /*
  * sfe_cm.h
  *	Shortcut forwarding engine.
@@ -257,3 +260,5 @@ static inline int sfe_addr_equal(sfe_ip_addr_t *a,
 {
 	return is_v4 ? sfe_ipv4_addr_equal(a->ip, b->ip) : sfe_ipv6_addr_equal(a->ip6, b->ip6);
 }
+
+#endif /* SHORTCUT_FE_SFE_CM_H */

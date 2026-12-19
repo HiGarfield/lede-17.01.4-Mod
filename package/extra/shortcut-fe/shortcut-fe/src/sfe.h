@@ -1,3 +1,6 @@
+#ifndef SHORTCUT_FE_SFE_H
+#define SHORTCUT_FE_SFE_H
+
 /*
  * sfe.h
  *	Shortcut forwarding engine.
@@ -112,3 +115,5 @@ int sfe_ipv6_register_flow_cookie_cb(sfe_ipv6_flow_cookie_set_func_t cb);
 int sfe_ipv6_unregister_flow_cookie_cb(sfe_ipv6_flow_cookie_set_func_t cb);
 
 #endif /*CONFIG_NF_FLOW_COOKIE*/
+
+#endif /* SHORTCUT_FE_SFE_H */

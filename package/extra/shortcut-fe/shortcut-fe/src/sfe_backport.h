@@ -1,3 +1,6 @@
+#ifndef SHORTCUT_FE_SFE_BACKPORT_H
+#define SHORTCUT_FE_SFE_BACKPORT_H
+
 /*
  * sfe_backport.h
  *	Shortcut forwarding engine compatible header file.
@@ -193,3 +196,5 @@ sfe_dst_get_neighbour(struct dst_entry *dst, void *daddr)
 	return neigh;
 }
 #endif
+
+#endif /* SHORTCUT_FE_SFE_BACKPORT_H */
