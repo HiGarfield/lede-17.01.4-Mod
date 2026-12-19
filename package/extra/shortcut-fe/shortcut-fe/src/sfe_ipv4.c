@@ -821,7 +821,7 @@ static inline void sfe_ipv4_insert_sfe_ipv4_connection_match(struct sfe_ipv4 *si
 static inline void sfe_ipv4_remove_sfe_ipv4_connection_match(struct sfe_ipv4 *si, struct sfe_ipv4_connection_match *cm)
 {
 #ifdef CONFIG_NF_FLOW_COOKIE
-	if (si->flow_cookie_enable) {
+	if (cm->flow_cookie) {
 		/*
 		 * Tell hardware that we no longer need a flow cookie in packet of this flow
 		 */

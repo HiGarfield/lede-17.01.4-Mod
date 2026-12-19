@@ -876,7 +876,7 @@ static inline void sfe_ipv6_insert_connection_match(struct sfe_ipv6 *si,
 static inline void sfe_ipv6_remove_connection_match(struct sfe_ipv6 *si, struct sfe_ipv6_connection_match *cm)
 {
 #ifdef CONFIG_NF_FLOW_COOKIE
-	if (si->flow_cookie_enable) {
+	if (cm->flow_cookie) {
 		/*
 		 * Tell hardware that we no longer need a flow cookie in packet of this flow
 		 */
