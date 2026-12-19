@@ -262,9 +262,11 @@ int fast_classifier_recv(struct sk_buff *skb)
 #ifdef CONFIG_NET_CLS_ACT
 	/*
 	 * If ingress Qdisc configured, and packet not processed by ingress Qdisc yet
-	 * We cannot accelerate this packet.
-	*/
-	if (dev->ingress_queue && !(skb->tc_verd & TC_NCLS)) {
+	 * We cannot accelerate this packet. Check both the original ingress device
+	 * and the bridge device that may have replaced it above.
+	 */
+	if ((dev->ingress_queue || skb->dev->ingress_queue) &&
+	    !(skb->tc_verd & TC_NCLS)) {
 		goto rx_exit;
 	}
 #endif
