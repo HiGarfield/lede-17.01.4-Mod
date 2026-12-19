@@ -516,13 +516,23 @@ static int esw_set_port_disable(struct rt305x_esw *esw, unsigned disable_mask)
 		}
 	}
 
-	/* disable after writing to MII */
+	/* disable after writing to MII; on failure leave the old POC0
+	 * mask in place so the next apply still sees the pending delta
+	 * and retries the failed PHY power write.
+	 */
+	if (ret) {
+		esw_rmw(esw, RT305X_ESW_REG_POC0,
+			       (RT305X_ESW_POC0_DIS_PORT_M <<
+				RT305X_ESW_POC0_DIS_PORT_S),
+			       old_mask << RT305X_ESW_POC0_DIS_PORT_S);
+		return ret;
+	}
 	esw_rmw(esw, RT305X_ESW_REG_POC0,
 		       (RT305X_ESW_POC0_DIS_PORT_M <<
 			RT305X_ESW_POC0_DIS_PORT_S),
 		       disable_mask << RT305X_ESW_POC0_DIS_PORT_S);
 
-	return ret;
+	return 0;
 }
 
 static void esw_set_gsc(struct rt305x_esw *esw)
