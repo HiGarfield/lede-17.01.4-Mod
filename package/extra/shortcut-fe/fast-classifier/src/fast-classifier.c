@@ -2002,13 +2002,42 @@ static int __init fast_classifier_init(void)
 	register_inet6addr_notifier(&sc->inet6_notifier);
 
 	/*
-	 * Register our netfilter hooks.
+	 * Register our generic netlink family before hooks can emit messages.
 	 */
-	result = nf_register_hooks(fast_classifier_ops_post_routing, ARRAY_SIZE(fast_classifier_ops_post_routing));
-	if (result < 0) {
-		DEBUG_ERROR("can't register nf post routing hook: %d\n", result);
-		goto exit3;
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0))
+	result = genl_register_family(&fast_classifier_gnl_family);
+	if (result) {
+		DEBUG_ERROR("failed to register genl family: %d\n", result);
+		goto exit_notifiers;
 	}
+#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 13, 0))
+	result = genl_register_family_with_ops_groups(&fast_classifier_gnl_family,
+						      fast_classifier_gnl_ops,
+						      fast_classifier_genl_mcgrp);
+	if (result) {
+		DEBUG_ERROR("failed to register genl ops: %d\n", result);
+		goto exit_notifiers;
+	}
+#else
+	result = genl_register_family(&fast_classifier_gnl_family);
+	if (result) {
+		printk(KERN_CRIT "unable to register genl family\n");
+		goto exit_notifiers;
+	}
+
+	result = genl_register_ops(&fast_classifier_gnl_family, fast_classifier_gnl_ops);
+	if (result) {
+		printk(KERN_CRIT "unable to register ops\n");
+		goto exit_genl;
+	}
+
+	result = genl_register_mc_group(&fast_classifier_gnl_family,
+					fast_classifier_genl_mcgrp);
+	if (result) {
+		printk(KERN_CRIT "unable to register multicast group\n");
+		goto exit_genl_ops;
+	}
+#endif
 
 #ifdef CONFIG_NF_CONNTRACK_EVENTS
 	/*
@@ -2017,45 +2046,22 @@ static int __init fast_classifier_init(void)
 	result = nf_conntrack_register_notifier(&init_net, &fast_classifier_conntrack_notifier);
 	if (result < 0) {
 		DEBUG_ERROR("can't register nf notifier hook: %d\n", result);
-		goto exit4;
+		goto exit_genl;
 	}
 #endif
 
-
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0))
-	result = genl_register_family(&fast_classifier_gnl_family);
-	if (result) {
-		DEBUG_ERROR("failed to register genl family: %d\n", result);
-		goto exit5;
-	}
-#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 13, 0))
-	result = genl_register_family_with_ops_groups(&fast_classifier_gnl_family,
-						      fast_classifier_gnl_ops,
-						      fast_classifier_genl_mcgrp);
-	if (result) {
-		DEBUG_ERROR("failed to register genl ops: %d\n", result);
-		goto exit5;
-	}
+	/*
+	 * Register our netfilter hooks.
+	 */
+	result = nf_register_hooks(fast_classifier_ops_post_routing, ARRAY_SIZE(fast_classifier_ops_post_routing));
+	if (result < 0) {
+		DEBUG_ERROR("can't register nf post routing hook: %d\n", result);
+#ifdef CONFIG_NF_CONNTRACK_EVENTS
+		goto exit_conntrack;
 #else
-	result = genl_register_family(&fast_classifier_gnl_family);
-	if (result) {
-		printk(KERN_CRIT "unable to register genl family\n");
-		goto exit5;
-	}
-
-	result = genl_register_ops(&fast_classifier_gnl_family, fast_classifier_gnl_ops);
-	if (result) {
-		printk(KERN_CRIT "unable to register ops\n");
-		goto exit6;
-	}
-
-	result = genl_register_mc_group(&fast_classifier_gnl_family,
-					fast_classifier_genl_mcgrp);
-	if (result) {
-		printk(KERN_CRIT "unable to register multicast group\n");
-		goto exit6;
-	}
+		goto exit_genl;
 #endif
+	}
 
 	printk(KERN_ALERT "fast-classifier: registered\n");
 
@@ -2081,20 +2087,18 @@ static int __init fast_classifier_init(void)
 	sfe_ipv6_register_sync_rule_callback(fast_classifier_sync_rule);
 	return 0;
 
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0))
-exit6:
-	genl_unregister_family(&fast_classifier_gnl_family);
-#endif
-
-exit5:
 #ifdef CONFIG_NF_CONNTRACK_EVENTS
+exit_conntrack:
 	nf_conntrack_unregister_notifier(&init_net, &fast_classifier_conntrack_notifier);
-
-exit4:
 #endif
-	nf_unregister_hooks(fast_classifier_ops_post_routing, ARRAY_SIZE(fast_classifier_ops_post_routing));
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0))
+exit_genl_ops:
+	genl_unregister_ops(&fast_classifier_gnl_family, fast_classifier_gnl_ops);
+#endif
+exit_genl:
+	genl_unregister_family(&fast_classifier_gnl_family);
 
-exit3:
+exit_notifiers:
 	unregister_inetaddr_notifier(&sc->inet_notifier);
 	unregister_inet6addr_notifier(&sc->inet6_notifier);
 	unregister_netdevice_notifier(&sc->dev_notifier);
@@ -2164,18 +2168,6 @@ static void __exit fast_classifier_exit(void)
 	 */
 	synchronize_rcu();
 
-#if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0))
-	result = genl_unregister_ops(&fast_classifier_gnl_family, fast_classifier_gnl_ops);
-	if (result != 0) {
-		printk(KERN_CRIT "Unable to unreigster genl_ops\n");
-	}
-#endif
-
-	result = genl_unregister_family(&fast_classifier_gnl_family);
-	if (result != 0) {
-		printk(KERN_CRIT "Unable to unregister genl_family\n");
-	}
-
 #ifdef CONFIG_NF_CONNTRACK_EVENTS
 	nf_conntrack_unregister_notifier(&init_net, &fast_classifier_conntrack_notifier);
 #endif
@@ -2192,6 +2184,18 @@ static void __exit fast_classifier_exit(void)
 	fast_classifier_free_connections();
 	sfe_ipv4_destroy_all_rules_for_dev(NULL);
 	sfe_ipv6_destroy_all_rules_for_dev(NULL);
+
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0))
+	result = genl_unregister_ops(&fast_classifier_gnl_family, fast_classifier_gnl_ops);
+	if (result != 0) {
+		printk(KERN_CRIT "Unable to unregister genl_ops\n");
+	}
+#endif
+
+	result = genl_unregister_family(&fast_classifier_gnl_family);
+	if (result != 0) {
+		printk(KERN_CRIT "Unable to unregister genl_family\n");
+	}
 
 	sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_offload_at_pkts_attr.attr);
 	sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_debug_info_attr.attr);
