@@ -260,7 +260,6 @@ int fe_connect_phy_node(struct fe_priv *priv, struct device_node *phy_node,
 
 static int phy_init(struct fe_priv *priv, struct phy_device *phy)
 {
-	struct phy_device *p;
 	int phy_mode, err;
 
 	/* Honour the phy-mode from the PHY's DT node when present, then
@@ -272,18 +271,15 @@ static int phy_init(struct fe_priv *priv, struct phy_device *phy)
 	if (phy_mode < 0)
 		phy_mode = PHY_INTERFACE_MODE_MII;
 
-	/* phy_attach() neither installs phydev->adjust_link nor starts the
-	 * state machine, while phy_state_machine() calls that callback
-	 * unconditionally and phy_start() only changes the state. A
-	 * bus-scanned PHY attached this way would either oops on a NULL
-	 * function pointer or never report link changes. phy_connect()
-	 * does both and matches of_phy_connect() used for DT PHYs.
+	/* phy_connect() takes an extra device reference from the bus name
+	 * lookup and does not drop it on Linux 4.4, leaking the PHY on
+	 * every attach/failure. The bus-scanned PHY pointer is already
+	 * known, so attach it directly.
 	 */
-	p = phy_connect(priv->netdev, dev_name(&phy->dev),
-			fe_phy_link_adjust, phy_mode);
-	/* phy_connect() returns an ERR_PTR() on failure, not NULL */
-	if (IS_ERR(p))
-		return PTR_ERR(p);
+	err = phy_connect_direct(priv->netdev, phy,
+				 fe_phy_link_adjust, phy_mode);
+	if (err)
+		return err;
 
 	phy->autoneg = AUTONEG_ENABLE;
 	phy->speed = 0;
@@ -311,10 +307,10 @@ static int phy_init(struct fe_priv *priv, struct phy_device *phy)
 	 */
 	err = phy_start_aneg(phy);
 	if (err) {
-		/* phy_connect() started the state machine: stop it as
-		 * well as dropping the attach reference.
+		/* phy_connect_direct() started the state machine: stop it
+		 * as well as dropping the attach reference.
 		 */
-		phy_disconnect(p);
+		phy_disconnect(phy);
 	}
 
 	return err;
