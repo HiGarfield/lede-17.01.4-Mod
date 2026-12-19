@@ -1789,6 +1789,49 @@ static void fast_classifier_sync_rule(struct sfe_connection_sync *sis)
 }
 
 /*
+ * fast_classifier_destroy_connections_for_dev()
+ *	Remove and free cached connections that use a network device.
+ */
+static void fast_classifier_destroy_connections_for_dev(struct net_device *dev, int l3num)
+{
+	struct hlist_head free_list;
+	struct hlist_node *node;
+	struct hlist_node *next;
+	struct sfe_connection *conn;
+	unsigned int i;
+
+	INIT_HLIST_HEAD(&free_list);
+
+	spin_lock_bh(&sfe_connections_lock);
+	for (i = 0; i < (1U << FC_CONN_HASH_ORDER); i++) {
+		hlist_for_each_safe(node, next, &fc_conn_ht[i]) {
+			conn = hlist_entry(node, struct sfe_connection, hl);
+			if ((l3num == AF_INET && !conn->is_v4) ||
+			    (l3num == AF_INET6 && conn->is_v4)) {
+				continue;
+			}
+			if (conn->sic->src_dev != dev && conn->sic->dest_dev != dev) {
+				continue;
+			}
+
+			hash_del(&conn->hl);
+			hlist_add_head(&conn->hl, &free_list);
+			sfe_connections_size--;
+		}
+	}
+	spin_unlock_bh(&sfe_connections_lock);
+
+	while (!hlist_empty(&free_list)) {
+		conn = hlist_entry(free_list.first, struct sfe_connection, hl);
+		hlist_del(&conn->hl);
+		dev_put(conn->sic->dest_dev);
+		dev_put(conn->sic->src_dev);
+		kfree(conn->sic);
+		kfree(conn);
+	}
+}
+
+/*
  * fast_classifier_device_event()
  */
 static int fast_classifier_device_event(struct notifier_block *this, unsigned long event, void *ptr)
@@ -1796,6 +1839,7 @@ static int fast_classifier_device_event(struct notifier_block *this, unsigned lo
 	struct net_device *dev = SFE_DEV_EVENT_PTR(ptr);
 
 	if (dev && (event == NETDEV_DOWN)) {
+		fast_classifier_destroy_connections_for_dev(dev, 0);
 		sfe_ipv4_destroy_all_rules_for_dev(dev);
 		sfe_ipv6_destroy_all_rules_for_dev(dev);
 	}
@@ -1811,6 +1855,7 @@ static int fast_classifier_inet_event(struct notifier_block *this, unsigned long
 	struct net_device *dev = ((struct in_ifaddr *)ptr)->ifa_dev->dev;
 
 	if (dev && (event == NETDEV_DOWN)) {
+		fast_classifier_destroy_connections_for_dev(dev, AF_INET);
 		sfe_ipv4_destroy_all_rules_for_dev(dev);
 	}
 
@@ -1825,6 +1870,7 @@ static int fast_classifier_inet6_event(struct notifier_block *this, unsigned lon
 	struct net_device *dev = ((struct inet6_ifaddr *)ptr)->idev->dev;
 
 	if (dev && (event == NETDEV_DOWN)) {
+		fast_classifier_destroy_connections_for_dev(dev, AF_INET6);
 		sfe_ipv6_destroy_all_rules_for_dev(dev);
 	}
 
