@@ -3264,11 +3264,8 @@ static bool sfe_ipv6_debug_dev_read_connections_connection(struct sfe_ipv6 *si, 
 	src_priority = original_cm->priority;
 	src_dscp = original_cm->dscp >> SFE_IPV6_DSCP_SHIFT;
 
-	sfe_ipv6_connection_match_update_summary_stats(original_cm);
-	sfe_ipv6_connection_match_update_summary_stats(reply_cm);
-
-	src_rx_packets = original_cm->rx_packet_count64;
-	src_rx_bytes = original_cm->rx_byte_count64;
+	src_rx_packets = original_cm->rx_packet_count64 + original_cm->rx_packet_count;
+	src_rx_bytes = original_cm->rx_byte_count64 + original_cm->rx_byte_count;
 	dest_dev = c->reply_dev;
 	dest_ip = c->dest_ip[0];
 	dest_ip_xlate = c->dest_ip_xlate[0];
@@ -3276,8 +3273,8 @@ static bool sfe_ipv6_debug_dev_read_connections_connection(struct sfe_ipv6 *si, 
 	dest_port_xlate = c->dest_port_xlate;
 	dest_priority = reply_cm->priority;
 	dest_dscp = reply_cm->dscp >> SFE_IPV6_DSCP_SHIFT;
-	dest_rx_packets = reply_cm->rx_packet_count64;
-	dest_rx_bytes = reply_cm->rx_byte_count64;
+	dest_rx_packets = reply_cm->rx_packet_count64 + reply_cm->rx_packet_count;
+	dest_rx_bytes = reply_cm->rx_byte_count64 + reply_cm->rx_byte_count;
 	last_sync_jiffies = get_jiffies_64() - c->last_sync_jiffies;
 	mark = c->mark;
 #ifdef CONFIG_NF_FLOW_COOKIE
