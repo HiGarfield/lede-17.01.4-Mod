@@ -1690,19 +1690,19 @@ static void fast_classifier_sync_rule(struct sfe_connection_sync *sis)
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0))
 				l4proto = __nf_ct_l4proto_find((sis->is_v6 ? AF_INET6 : AF_INET), IPPROTO_UDP);
 				timeouts = nf_ct_timeout_lookup(&init_net, ct, l4proto);
-				spin_lock_bh(&ct->lock);
-				ct->timeout.expires = jiffies + timeouts[UDP_CT_REPLIED];
-				spin_unlock_bh(&ct->lock);
 #else
 				timeouts = nf_ct_timeout_lookup(ct);
 				if (!timeouts) {
 					timeouts = udp_get_timeouts(nf_ct_net(ct));
 				}
-
-				spin_lock_bh(&ct->lock);
-				ct->timeout = jiffies + timeouts[UDP_CT_REPLIED];
-				spin_unlock_bh(&ct->lock);
 #endif
+				spin_lock_bh(&ct->lock);
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 0))
+				ct->timeout.expires = jiffies + timeouts[UDP_CT_REPLIED];
+#else
+				ct->timeout = jiffies + timeouts[UDP_CT_REPLIED];
+#endif
+				spin_unlock_bh(&ct->lock);
 			}
 		}
 		break;
