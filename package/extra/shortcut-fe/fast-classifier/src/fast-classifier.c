@@ -1562,6 +1562,11 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 
 		hash_del(&conn->hl);
 		sfe_connections_size--;
+	}
+
+	spin_unlock_bh(&sfe_connections_lock);
+
+	if (conn) {
 		dev_put(conn->sic->dest_dev);
 		dev_put(conn->sic->src_dev);
 		kfree(conn->sic);
@@ -1569,8 +1574,6 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 	} else {
 		fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_CT_DESTROY_MISS);
 	}
-
-	spin_unlock_bh(&sfe_connections_lock);
 
 	is_v4 ? sfe_ipv4_destroy_rule(&sid) : sfe_ipv6_destroy_rule(&sid);
 
