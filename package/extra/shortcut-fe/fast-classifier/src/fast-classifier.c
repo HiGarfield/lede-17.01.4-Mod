@@ -1850,6 +1850,8 @@ static int __init fast_classifier_init(void)
 	printk(KERN_ALERT "fast-classifier: starting up\n");
 	DEBUG_INFO("SFE FC init\n");
 
+	spin_lock_init(&sc->lock);
+
 	hash_init(fc_conn_ht);
 
 	/*
@@ -1902,8 +1904,6 @@ static int __init fast_classifier_init(void)
 	sc->inet6_notifier.notifier_call = fast_classifier_inet6_event;
 	sc->inet6_notifier.priority = 1;
 	register_inet6addr_notifier(&sc->inet6_notifier);
-
-	spin_lock_init(&sc->lock);
 
 	/*
 	 * Register our netfilter hooks.

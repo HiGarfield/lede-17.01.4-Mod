@@ -3526,6 +3526,8 @@ static int __init sfe_ipv4_init(void)
 
 	DEBUG_INFO("SFE IPv4 init\n");
 
+	spin_lock_init(&si->lock);
+
 	/*
 	 * Create sys/sfe_ipv4
 	 */
@@ -3572,8 +3574,6 @@ static int __init sfe_ipv4_init(void)
 	timer_setup(&si->timer, sfe_ipv4_periodic_sync, 0);
 #endif
 	mod_timer(&si->timer, jiffies + ((HZ + 99) / 100));
-
-	spin_lock_init(&si->lock);
 
 	return 0;
 

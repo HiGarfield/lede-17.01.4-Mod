@@ -3524,6 +3524,8 @@ static int __init sfe_ipv6_init(void)
 
 	DEBUG_INFO("SFE IPv6 init\n");
 
+	spin_lock_init(&si->lock);
+
 	/*
 	 * Create sys/sfe_ipv6
 	 */
@@ -3570,8 +3572,6 @@ static int __init sfe_ipv6_init(void)
 	timer_setup(&si->timer, sfe_ipv6_periodic_sync, 0);
 #endif
 	mod_timer(&si->timer, jiffies + ((HZ + 99) / 100));
-
-	spin_lock_init(&si->lock);
 
 	return 0;
 
