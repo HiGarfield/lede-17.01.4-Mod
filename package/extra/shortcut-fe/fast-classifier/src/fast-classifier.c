@@ -1261,7 +1261,16 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 	conn->sic = p_sic;
 	conn->ct = ct;
 
+	/*
+	 * Keep the devices alive while the connection entry is cached. The
+	 * rule creation path dereferences them later from sic.
+	 */
+	dev_hold(p_sic->src_dev);
+	dev_hold(p_sic->dest_dev);
+
 	if (!fast_classifier_add_conn(conn)) {
+		dev_put(conn->sic->dest_dev);
+		dev_put(conn->sic->src_dev);
 		kfree(conn->sic);
 		kfree(conn);
 	}
@@ -1462,6 +1471,8 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 
 		hash_del(&conn->hl);
 		sfe_connections_size--;
+		dev_put(conn->sic->dest_dev);
+		dev_put(conn->sic->src_dev);
 		kfree(conn->sic);
 		kfree(conn);
 	} else {
@@ -2054,6 +2065,8 @@ static void fast_classifier_free_connections(void)
 
 			conn = hlist_entry(node, struct sfe_connection, hl);
 			hash_del(&conn->hl);
+			dev_put(conn->sic->dest_dev);
+			dev_put(conn->sic->src_dev);
 			kfree(conn->sic);
 			kfree(conn);
 		}
