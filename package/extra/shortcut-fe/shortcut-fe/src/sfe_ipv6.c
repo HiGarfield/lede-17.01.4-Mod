@@ -3640,7 +3640,9 @@ static int __init sfe_ipv6_init(void)
 		goto exit4;
 	}
 
+	spin_lock_bh(&si->lock);
 	si->debug_dev = result;
+	spin_unlock_bh(&si->lock);
 
 	/*
 	 * Create a timer to handle periodic statistics.
