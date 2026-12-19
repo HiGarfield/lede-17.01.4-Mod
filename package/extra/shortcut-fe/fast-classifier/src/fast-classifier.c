@@ -484,7 +484,7 @@ static int fast_classifier_update_protocol(struct sfe_connection_create *p_sic, 
 		 */
 		spin_lock_bh(&ct->lock);
 		if (ct->proto.tcp.state != TCP_CONNTRACK_ESTABLISHED) {
-			unsigned int state = ct->proto.tcp.state;
+			unsigned int state __maybe_unused = ct->proto.tcp.state;
 
 			spin_unlock_bh(&ct->lock);
 			fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_TCP_NOT_ESTABLISHED);

@@ -531,7 +531,7 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 		 */
 		spin_lock_bh(&ct->lock);
 		if (ct->proto.tcp.state != TCP_CONNTRACK_ESTABLISHED) {
-			unsigned int state = ct->proto.tcp.state;
+			unsigned int state __maybe_unused = ct->proto.tcp.state;
 
 			spin_unlock_bh(&ct->lock);
 			sfe_cm_incr_exceptions(SFE_CM_EXCEPTION_TCP_NOT_ESTABLISHED);
