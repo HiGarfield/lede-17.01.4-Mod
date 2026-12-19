@@ -447,7 +447,6 @@ static DEFINE_SPINLOCK(sfe_connections_lock);
 struct sfe_connection {
 	struct hlist_node hl;
 	struct sfe_connection_create *sic;
-	struct nf_conn *ct;
 	int hits;
 	int offload_permit;
 	int offloaded;
@@ -1186,7 +1185,7 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 				memset(&fc_msg, 0, sizeof(fc_msg));
 				DEBUG_TRACE("OFFLOADING CONNECTION, TOO MANY HITS\n");
 
-				if (fast_classifier_update_protocol(conn->sic, conn->ct) == 0) {
+				if (fast_classifier_update_protocol(conn->sic, ct) == 0) {
 					spin_unlock_bh(&sfe_connections_lock);
 					fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_UPDATE_PROTOCOL_FAIL);
 					DEBUG_TRACE("UNKNOWN PROTOCOL OR CONNECTION CLOSING, SKIPPING\n");
@@ -1224,7 +1223,7 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 		}
 
 		if (conn->offloaded) {
-			if (fast_classifier_update_protocol(conn->sic, conn->ct)) {
+			if (fast_classifier_update_protocol(conn->sic, ct)) {
 				is_v4 ? sfe_ipv4_update_rule(conn->sic) : sfe_ipv6_update_rule(conn->sic);
 			}
 		}
@@ -1338,13 +1337,6 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 
 	memcpy(p_sic, &sic, sizeof(sic));
 	conn->sic = p_sic;
-	conn->ct = ct;
-
-	/*
-	 * Keep the conntrack entry alive while this connection is cached.
-	 * The offload and update paths dereference conn->ct later.
-	 */
-	nf_conntrack_get(&ct->ct_general);
 
 	/*
 	 * Keep the devices alive while the connection entry is cached. The
@@ -1354,7 +1346,6 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 	dev_hold(p_sic->dest_dev);
 
 	if (!fast_classifier_add_conn(conn)) {
-		nf_ct_put(conn->ct);
 		dev_put(conn->sic->dest_dev);
 		dev_put(conn->sic->src_dev);
 		kfree(conn->sic);
@@ -1438,7 +1429,6 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 	struct nf_conn *ct = item->ct;
 	struct nf_conntrack_tuple orig_tuple;
 	struct sfe_connection *conn;
-	struct nf_conn *conn_ct = NULL;
 	struct fast_classifier_tuple fc_msg;
 	int offloaded = 0;
 	bool is_v4;
@@ -1557,7 +1547,6 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 	if (conn) {
 		DEBUG_TRACE("Free connection\n");
 
-		conn_ct = conn->ct;
 		hash_del(&conn->hl);
 		sfe_connections_size--;
 		dev_put(conn->sic->dest_dev);
@@ -1571,10 +1560,6 @@ static int fast_classifier_conntrack_event(unsigned int events, struct nf_ct_eve
 	spin_unlock_bh(&sfe_connections_lock);
 
 	is_v4 ? sfe_ipv4_destroy_rule(&sid) : sfe_ipv6_destroy_rule(&sid);
-
-	if (conn_ct) {
-		nf_ct_put(conn_ct);
-	}
 
 	if (offloaded) {
 		fast_classifier_send_genl_msg(FAST_CLASSIFIER_C_DONE, &fc_msg);
@@ -2187,7 +2172,6 @@ static void fast_classifier_free_connections(void)
 
 		conn = hlist_entry(free_list.first, struct sfe_connection, hl);
 		hlist_del(&conn->hl);
-		nf_ct_put(conn->ct);
 		dev_put(conn->sic->dest_dev);
 		dev_put(conn->sic->src_dev);
 		kfree(conn->sic);
