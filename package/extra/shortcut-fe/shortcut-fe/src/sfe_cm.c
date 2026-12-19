@@ -556,6 +556,13 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 			sic.flags |= SFE_CREATE_FLAG_NO_SEQ_CHECK;
 		}
 		spin_unlock_bh(&ct->lock);
+		break;
+
+	case IPPROTO_UDP:
+		sic.src_port = orig_tuple.src.u.udp.port;
+		sic.dest_port = orig_tuple.dst.u.udp.port;
+		sic.src_port_xlate = reply_tuple.dst.u.udp.port;
+		sic.dest_port_xlate = reply_tuple.src.u.udp.port;
 
 		/*
 		 * Somehow, SFE is not playing nice with IPSec traffic.
@@ -571,13 +578,6 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 					&sic.src_ip.ip6, ntohs(sic.src_port), &sic.dest_ip.ip6, ntohs(sic.dest_port));
 			return NF_ACCEPT;
 		}
-		break;
-
-	case IPPROTO_UDP:
-		sic.src_port = orig_tuple.src.u.udp.port;
-		sic.dest_port = orig_tuple.dst.u.udp.port;
-		sic.src_port_xlate = reply_tuple.dst.u.udp.port;
-		sic.dest_port_xlate = reply_tuple.src.u.udp.port;
 		break;
 
 	default:
