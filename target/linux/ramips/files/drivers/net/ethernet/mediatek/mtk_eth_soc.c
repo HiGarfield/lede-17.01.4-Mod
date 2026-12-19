@@ -2528,6 +2528,15 @@ static void fe_jumbo_config(struct net_device *dev, int frag_size)
 	u32 fwd_cfg;
 	int units, max_units;
 
+	/* Only SoCs with the jumbo frame engine expose FE_GDM1_JMB_EN.
+	 * Other SoCs put their forwarding configuration in a different
+	 * register (for example MT7620 uses MT7620A_GDMA1_FWD_CFG), so a
+	 * write to the legacy FE_GDMA1_FWD_CFG offset would touch an
+	 * unrelated register on every ethtool feature change.
+	 */
+	if (!(priv->flags & FE_FLAG_JUMBO_FRAME))
+		return;
+
 	if (IS_ENABLED(CONFIG_SOC_MT7621))
 		return;
 
