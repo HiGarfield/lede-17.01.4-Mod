@@ -1776,6 +1776,19 @@ static int fe_open(struct net_device *dev)
 		return -ENOMEM;
 	}
 
+	/* A previous stop/realloc left the engine unquiesced; it still
+	 * owns the rings, so do not restart DMA against stale hardware
+	 * indices. Allow a retry once the busy bits have finally cleared.
+	 */
+	if (priv->dma_wedged) {
+		if (fe_reg_r32(FE_REG_PDMA_GLO_CFG) &
+		    (FE_TX_DMA_BUSY | FE_RX_DMA_BUSY)) {
+			set_bit(__FE_DOWN, &priv->state);
+			return -EBUSY;
+		}
+		priv->dma_wedged = false;
+	}
+
 	if (priv->phy)
 		priv->phy->start(priv);
 
@@ -1874,9 +1887,11 @@ static int fe_stop(struct net_device *dev)
 	if (i == 10 &&
 	    (fe_reg_r32(FE_REG_PDMA_GLO_CFG) &
 			(FE_TX_DMA_BUSY | FE_RX_DMA_BUSY))) {
+		priv->dma_wedged = true;
 		netdev_err(dev, "DMA engine did not quiesce, rings kept\n");
 		return -EBUSY;
 	}
+	priv->dma_wedged = false;
 
 	return 0;
 }
@@ -2314,6 +2329,7 @@ static void fe_uninit(struct net_device *dev)
 	    (fe_reg_r32(FE_REG_PDMA_GLO_CFG) &
 		    (FE_TX_DMA_BUSY | FE_RX_DMA_BUSY))) {
 		dma_quiesced = false;
+		priv->dma_wedged = true;
 		netdev_err(dev, "DMA engine did not quiesce during uninit; "
 			   "keeping descriptor rings allocated\n");
 	}
@@ -2431,10 +2447,12 @@ int fe_realloc_dma(struct fe_priv *priv, u16 new_tx_size, u16 new_rx_size,
 		if (i == 10 &&
 		    (fe_reg_r32(FE_REG_PDMA_GLO_CFG) &
 			    (FE_TX_DMA_BUSY | FE_RX_DMA_BUSY))) {
+			priv->dma_wedged = true;
 			netdev_err(priv->netdev,
 				   "DMA engine did not quiesce, rings kept\n");
 			return -EBUSY;
 		}
+		priv->dma_wedged = false;
 	}
 
 	/* free the old rings while rx_buf_size still describes their

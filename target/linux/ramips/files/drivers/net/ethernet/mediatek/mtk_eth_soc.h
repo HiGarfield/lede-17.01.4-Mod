@@ -509,6 +509,10 @@ struct fe_priv {
 	struct device_node		*switch_np;
 	u32				msg_enable;
 	u32				flags;
+	/* set when fe_stop()/fe_realloc_dma() could not quiesce the DMA
+	 * engine; fe_open() refuses to restart it until the busy bits clear
+	 */
+	bool				dma_wedged;
 
 	struct device			*dev;
 	unsigned long			sysclk;
