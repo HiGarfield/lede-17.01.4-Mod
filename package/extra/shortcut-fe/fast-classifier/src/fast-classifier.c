@@ -171,6 +171,9 @@ static struct genl_family fast_classifier_gnl_family = {
 	.name = FAST_CLASSIFIER_GENL_NAME,
 	.version = FAST_CLASSIFIER_GENL_VERSION,
 	.maxattr = FAST_CLASSIFIER_A_MAX,
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 18, 0))
+	.module = THIS_MODULE,
+#endif /*KERNEL_VERSION(3, 18, 0)*/
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 10, 0))
 	.ops = fast_classifier_gnl_ops,
 	.n_ops = ARRAY_SIZE(fast_classifier_gnl_ops),
