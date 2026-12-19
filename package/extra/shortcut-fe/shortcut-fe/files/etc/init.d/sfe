@@ -33,8 +33,10 @@ load_sfe() {
 
 	unload_sfe
 
-	[ "$enabled" -eq 1 ] || return
-	[ -d "/sys/kernel/debug/ecm" ] && return
+	[ "$enabled" -eq 1 ] || return 0
+	if [ -d "/sys/kernel/debug/ecm" ]; then
+		return 0
+	fi
 
 	load_sfe_cm || return
 
@@ -51,6 +53,8 @@ load_sfe() {
 		ipv6_dev_num=$(cat /sys/sfe_ipv6/debug_dev)
 	[ -n "$ipv6_dev_num" ] &&
 		mknod /dev/sfe_ipv6 c "$ipv6_dev_num" 0
+
+	return 0
 }
 
 start() {
