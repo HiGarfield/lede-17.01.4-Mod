@@ -104,7 +104,7 @@ static unsigned int FN_NAME(unsigned int HOOKNUM, \
 		.hook = fn,				\
 		.pf = NFPROTO_IPV6,			\
 		.hooknum = NF_INET_POST_ROUTING,	\
-		.priority = NF_IP_PRI_NAT_SRC + 1,	\
+		.priority = NF_IP6_PRI_NAT_SRC + 1,	\
 	}
 #else
 #define SFE_IPV6_NF_POST_ROUTING_HOOK(fn) \
