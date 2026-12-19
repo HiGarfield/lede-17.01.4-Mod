@@ -1390,7 +1390,7 @@ static int fe_poll(struct napi_struct *napi, int budget)
 	 * Match the existing fold below: hwstat may be NULL and the
 	 * IRQ-safe lock form is required for the netpoll context.
 	 */
-	if (hwstat && time_after(jiffies, priv->stats_jiffies)) {
+	if (hwstat && time_after_eq(jiffies, priv->stats_jiffies)) {
 		spin_lock_irqsave(&hwstat->stats_lock, flags);
 		fe_stats_update(priv);
 		spin_unlock_irqrestore(&hwstat->stats_lock, flags);
@@ -3039,6 +3039,12 @@ static int fe_probe(struct platform_device *pdev)
 	priv->rx_ring.rx_buf_size = fe_max_buf_size(priv->rx_ring.frag_size);
 	priv->tx_ring.tx_ring_size = NUM_DMA_DESC;
 	priv->rx_ring.rx_ring_size = NUM_DMA_DESC;
+	/* jiffies starts near -300*HZ, so a zero-initialised timestamp
+	 * would suppress the first NAPI MIB fold for about five minutes
+	 * (time_after() compares against an absolute wrap-safe timestamp).
+	 * Seed the next fold time in the present.
+	 */
+	priv->stats_jiffies = jiffies;
 	INIT_WORK(&priv->pending_work, fe_pending_work);
 
 	napi_weight = 16;
