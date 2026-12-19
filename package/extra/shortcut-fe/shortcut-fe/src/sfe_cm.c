@@ -1180,6 +1180,7 @@ exit3:
 	unregister_inet6addr_notifier(&sc->inet6_notifier);
 	unregister_inetaddr_notifier(&sc->inet_notifier);
 	unregister_netdevice_notifier(&sc->dev_notifier);
+	sysfs_remove_file(sc->sys_sfe_cm, &sfe_cm_exceptions_attr.attr);
 exit2:
 	kobject_put(sc->sys_sfe_cm);
 
@@ -1231,6 +1232,7 @@ static void __exit sfe_cm_exit(void)
 	unregister_inetaddr_notifier(&sc->inet_notifier);
 	unregister_netdevice_notifier(&sc->dev_notifier);
 
+	sysfs_remove_file(sc->sys_sfe_cm, &sfe_cm_exceptions_attr.attr);
 	kobject_put(sc->sys_sfe_cm);
 }
 
