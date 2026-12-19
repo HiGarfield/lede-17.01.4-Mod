@@ -138,7 +138,7 @@ static int fast_classifier_nl_genl_msg_DUMP(struct sk_buff *skb, struct netlink_
 static struct genl_ops fast_classifier_gnl_ops[] = {
 	{
 		.cmd = FAST_CLASSIFIER_C_OFFLOAD,
-		.flags = 0,
+		.flags = GENL_ADMIN_PERM,
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 2, 0))
 		.policy = fast_classifier_genl_policy,
 #endif /*KERNEL_VERSION(5, 2, 0)*/
