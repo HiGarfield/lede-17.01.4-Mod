@@ -280,6 +280,7 @@ static int mt7621_reset_ports_locked(struct fe_priv *priv)
 			continue;
 		}
 		mii_val &= ~BIT(11);
+		mii_val |= BMCR_ANRESTART | BMCR_ANENABLE | BMCR_SPEED100;
 		if (_mt7620_mii_write(gsw, i, 0, mii_val)) {
 			dev_warn(priv->dev, "PHY %d: power-up write failed\n",
 				 i);
