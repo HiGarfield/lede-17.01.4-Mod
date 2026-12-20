@@ -243,6 +243,11 @@ struct rt305x_esw {
 	 * silently ignored.
 	 */
 	bool			mii_failed;
+	/* Set only while esw_hw_init() runs so a timeout aborts the
+	 * remaining calibration writes in that sequence without making
+	 * later runtime port-power transitions fail permanently.
+	 */
+	bool			mii_abort;
 
 	/* Serialises esw_apply_config() against the set callbacks that
 	 * modify the software state it reads, so a VLANI/VMSC/PVIDC
@@ -339,7 +344,7 @@ static u32 rt305x_mii_write(struct rt305x_esw *esw, u32 phy_addr,
 	 * fail fast instead of paying another multi-second timeout for
 	 * every remaining register write.
 	 */
-	if (esw->mii_failed) {
+	if (esw->mii_abort && esw->mii_failed) {
 		mutex_unlock(&esw->mii_lock);
 		return 1;
 	}
@@ -578,6 +583,7 @@ static int esw_hw_init(struct rt305x_esw *esw)
 	 */
 	mutex_lock(&esw->mii_lock);
 	esw->mii_failed = false;
+	esw->mii_abort = true;
 	mutex_unlock(&esw->mii_lock);
 
 	/* vodoo from original driver */
@@ -854,6 +860,8 @@ static int esw_hw_init(struct rt305x_esw *esw)
 	mutex_lock(&esw->mii_lock);
 	if (esw->mii_failed && !ret)
 		ret = -EIO;
+	esw->mii_failed = false;
+	esw->mii_abort = false;
 	mutex_unlock(&esw->mii_lock);
 
 	/* Do not touch the IMR here: esw_reset_switch() calls this
