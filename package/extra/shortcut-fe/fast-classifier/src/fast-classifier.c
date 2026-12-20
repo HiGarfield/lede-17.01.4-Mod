@@ -1751,8 +1751,12 @@ static void fast_classifier_sync_rule(struct sfe_connection_sync *sis)
 		 * in reply direction. But if flow is accelerated by NSS or SFE, Linux won't
 		 * see any packets. So we have to do the same thing in our stats sync message.
 		 */
-		if (!test_bit(IPS_ASSURED_BIT, &ct->status) && acct) {
-			u64 reply_pkts = atomic64_read(&SFE_ACCT_COUNTER(acct)[IP_CT_DIR_REPLY].packets);
+		if (!test_bit(IPS_ASSURED_BIT, &ct->status)) {
+			u64 reply_pkts = sis->dest_packet_count;
+
+			if (!reply_pkts && acct) {
+				reply_pkts = atomic64_read(&SFE_ACCT_COUNTER(acct)[IP_CT_DIR_REPLY].packets);
+			}
 
 			if (reply_pkts != 0) {
 				unsigned int *timeouts;
