@@ -2229,6 +2229,13 @@ static int __init fast_classifier_init(void)
 #ifdef CONFIG_NF_CONNTRACK_EVENTS
 exit_conntrack:
 	nf_conntrack_unregister_notifier(&init_net, &fast_classifier_conntrack_notifier);
+#ifndef CONFIG_NF_CONNTRACK_CHAIN_EVENTS
+	/*
+	 * On kernels without chain events, nf_conntrack_unregister_notifier()
+	 * only clears the callback pointer; wait for callbacks already in flight.
+	 */
+	synchronize_rcu();
+#endif
 #endif
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0))
 exit_genl_ops:
