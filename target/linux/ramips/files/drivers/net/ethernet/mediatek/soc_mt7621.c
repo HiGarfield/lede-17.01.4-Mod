@@ -34,7 +34,6 @@
 #define MT7621_RESET_FE		BIT(6)
 #define MT7621_L4_VALID		BIT(24)
 
-#define MT7621_TX_DMA_UDF	BIT(19)
 #define MT7621_TX_DMA_FPORT	BIT(25)
 
 #define CDMA_ICS_EN		BIT(2)
@@ -182,11 +181,11 @@ static int mt7621_fwd_config(struct fe_priv *priv)
 
 static void mt7621_tx_dma(struct fe_tx_dma *txd)
 {
-	/* fe_tx_map_dma() places VLAN, checksum and TSO information in
-	 * the user-defined field of txd4. MT7621 needs its UDF enable bit
-	 * in the SoC default value for the hardware to interpret them.
+	/* Select the CPU forwarding port/queue; UDF is a 6-bit user
+	 * field, not an enable bit for the VLAN/TSO/checksum flags that
+	 * fe_tx_map_dma() fills in separately.
 	 */
-	txd->txd4 = MT7621_TX_DMA_FPORT | MT7621_TX_DMA_UDF;
+	txd->txd4 = MT7621_TX_DMA_FPORT;
 }
 
 static void mt7621_init_data(struct fe_soc_data *data,
