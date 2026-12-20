@@ -335,6 +335,14 @@ static u32 rt305x_mii_write(struct rt305x_esw *esw, u32 phy_addr,
 	 * loop here could spin for seconds and starve every other user.
 	 */
 	mutex_lock(&esw->mii_lock);
+	/* A wedged MDIO engine already failed this calibration sequence;
+	 * fail fast instead of paying another multi-second timeout for
+	 * every remaining register write.
+	 */
+	if (esw->mii_failed) {
+		mutex_unlock(&esw->mii_lock);
+		return 1;
+	}
 	/* Start the timeout only once the transaction owns the lock:
 	 * waiting behind another multi-second transaction must not be
 	 * reported as a hardware MDIO timeout.
@@ -381,6 +389,11 @@ static u32 rt305x_mii_write(struct rt305x_esw *esw, u32 phy_addr,
 out:
 	if (ret) {
 		dev_err(esw->dev, "ramips_eth: MDIO timeout\n");
+		/* Clear the command/data fields so a stuck WT_PHY_CMD or
+		 * latched transaction state does not keep the MDIO engine
+		 * wedged for the next attempt.
+		 */
+		esw_w32(esw, 0, RT305X_ESW_REG_PCR0);
 		/* esw_hw_init() reads this flag under the same lock. Writing
 		 * it after mutex_unlock() would leave the only shared state
 		 * of the calibration sequence unprotected.
@@ -503,16 +516,20 @@ static int esw_set_port_disable(struct rt305x_esw *esw, unsigned disable_mask)
 			continue;
 		if (disable_mask & (1 << i)) {
 			/* disable */
-			if (rt305x_mii_write(esw, i, MII_BMCR, BMCR_PDOWN))
+			if (rt305x_mii_write(esw, i, MII_BMCR, BMCR_PDOWN)) {
 				ret = -EIO;
+				break;
+			}
 		} else {
 			/* enable */
 			if (rt305x_mii_write(esw, i, MII_BMCR,
 					     BMCR_FULLDPLX |
 					     BMCR_ANENABLE |
 					     BMCR_ANRESTART |
-					     BMCR_SPEED100))
+					     BMCR_SPEED100)) {
 				ret = -EIO;
+				break;
+			}
 		}
 	}
 
