@@ -389,10 +389,7 @@ static int fe_phy_connect(struct fe_priv *priv)
 	int i, err, ret = 0;
 
 	for (i = 0; i < ARRAY_SIZE(priv->phy->phy); i++) {
-		if (priv->phy->phy_node[i]) {
-			/* phy_dev/phy_flags are read under phy->lock by
-			 * fe_set_settings(); publish them the same way.
-			 */
+		if (priv->phy->phy[i]) {
 			spin_lock_irqsave(&priv->phy->lock, flags);
 			if (!priv->phy_dev) {
 				priv->phy_dev = priv->phy->phy[i];
