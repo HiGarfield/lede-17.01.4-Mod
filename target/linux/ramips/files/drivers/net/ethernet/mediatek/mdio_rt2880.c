@@ -314,14 +314,17 @@ void rt2880_port_init(struct fe_priv *priv, struct device_node *np)
 		break;
 	default:
 		if (!priv->phy->phy_fixed[0]) {
-			if (phy_mode >= 0) {
+			if (phy_mode >= 0)
 				dev_warn(priv->dev,
 					 "port 0 - unsupported phy mode %d\n",
 					 phy_mode);
-				if (priv->phy->phy_node[0]) {
-					of_node_put(priv->phy->phy_node[0]);
-					priv->phy->phy_node[0] = NULL;
-				}
+			else
+				dev_err(priv->dev,
+					"port 0 - missing phy-mode for %s\n",
+					np->name);
+			if (priv->phy->phy_node[0]) {
+				of_node_put(priv->phy->phy_node[0]);
+				priv->phy->phy_node[0] = NULL;
 			}
 			return;
 		}
