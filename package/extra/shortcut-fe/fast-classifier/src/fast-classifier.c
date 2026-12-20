@@ -2035,7 +2035,7 @@ static ssize_t fast_classifier_get_exceptions(struct device *dev,
 	spin_lock_bh(&sc->lock);
 	for (len = 0, idx = 0; idx < FAST_CL_EXCEPTION_MAX; idx++) {
 		if (sc->exceptions[idx]) {
-			len += scnprintf(buf + len, PAGE_SIZE - len, "%s = %d\n", fast_classifier_exception_events_string[idx], sc->exceptions[idx]);
+			len += scnprintf(buf + len, PAGE_SIZE - len, "%s = %u\n", fast_classifier_exception_events_string[idx], sc->exceptions[idx]);
 		}
 	}
 	spin_unlock_bh(&sc->lock);
