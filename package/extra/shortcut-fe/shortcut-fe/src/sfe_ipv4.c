@@ -2547,6 +2547,7 @@ sfe_ipv4_update_tcp_state(struct sfe_ipv4_connection *c,
 	repl_tcp = &repl_cm->protocol_state.tcp;
 
 	/* update orig */
+	orig_tcp->win_scale = sic->src_td_window_scale;
 	if (orig_tcp->max_win < sic->src_td_max_window) {
 		orig_tcp->max_win = sic->src_td_max_window;
 	}
@@ -2558,6 +2559,7 @@ sfe_ipv4_update_tcp_state(struct sfe_ipv4_connection *c,
 	}
 
 	/* update reply */
+	repl_tcp->win_scale = sic->dest_td_window_scale;
 	if (repl_tcp->max_win < sic->dest_td_max_window) {
 		repl_tcp->max_win = sic->dest_td_max_window;
 	}
