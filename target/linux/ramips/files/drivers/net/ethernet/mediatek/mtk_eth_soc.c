@@ -2371,14 +2371,15 @@ static void fe_uninit(struct net_device *dev)
 	if (priv->soc->switch_cleanup)
 		priv->soc->switch_cleanup(priv);
 
-	/* ndo_uninit() is not only reached from fe_remove(), which already
-	 * unregisters the switches. register_netdevice() also calls it on
-	 * any failure that happens after ndo_init() succeeded, and a
-	 * namespace move can unregister the device as well. In those
-	 * paths the switch_dev objects were still in the global swconfig
-	 * list while fe_mdio_cleanup() freed the mii_bus they reference,
-	 * and the probe unwind released their devm state (UAF). The
-	 * helper is idempotent, so calling it again here is harmless.
+	/* ndo_uninit() is the single place that removes switch devices
+	 * during normal fe_remove() teardown. Removing them earlier from
+	 * fe_remove() raced a concurrent GSW unbind: the GSW remove path
+	 * could observe gsw_dev[] already claimed and release gsw->base
+	 * while mt7530_remove() still expected it. Keeping teardown here
+	 * runs fe_unregister_switches() under gsw_teardown_lock through
+	 * mtk_gsw_cleanup() while the GSW mapping is still alive. The
+	 * helper is idempotent and also covers register_netdevice()
+	 * failure and namespace unregister paths.
 	 */
 	fe_unregister_switches(priv);
 
@@ -3266,12 +3267,13 @@ static int fe_remove(struct platform_device *pdev)
 	struct net_device *dev = platform_get_drvdata(pdev);
 	struct fe_priv *priv = netdev_priv(dev);
 
-	fe_unregister_switches(priv);
-
 	/* unregister first: while the device is still registered and up,
 	 * a TX timeout may re-arm pending_work; cancelling the work
 	 * before unregister_netdev() would let that work run after
-	 * free_netdev() on an already freed net_device.
+	 * free_netdev() on an already freed net_device. Switch devices are
+	 * unregistered by ndo_uninit()/mtk_gsw_cleanup() under
+	 * gsw_teardown_lock so a concurrent GSW unbind cannot free the
+	 * internal switch mapping while mt7530_remove() still needs it.
 	 */
 	unregister_netdev(dev);
 	cancel_work_sync(&priv->pending_work);
