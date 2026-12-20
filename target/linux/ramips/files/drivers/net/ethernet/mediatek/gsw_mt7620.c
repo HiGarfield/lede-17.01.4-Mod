@@ -251,6 +251,8 @@ static int mt7620_hw_init(struct mt7620_gsw *gsw, int mdio_mode)
 				continue;
 			}
 			mii_val &= ~BIT(11);
+			mii_val |= BMCR_ANRESTART | BMCR_ANENABLE |
+				   BMCR_SPEED100;
 			_mt7620_mii_write(gsw, i, 0, mii_val);
 		}
 	}
