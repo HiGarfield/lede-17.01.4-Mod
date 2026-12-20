@@ -1793,21 +1793,9 @@ mt7530_probe(struct device *dev, void __iomem *base, struct mii_bus *bus, int vl
 	map = mt7530_find_mapping(dev->of_node);
 	if (map)
 		mt7530_apply_mapping(mt7530, map);
-	/* the very first apply must program the whole table */
-	bitmap_fill(mt7530->vlan_dirty, MT7530_NUM_VLANS);
-	ret = mt7530_apply_config(swdev);
-	if (ret) {
-		/* a VTCR timeout leaves hardware and software VLAN
-		 * tables diverged; do not publish such a switch
-		 */
-		dev_err(dev, "failed to apply initial switch config: %d\n",
-			ret);
-		mutex_destroy(&mt7530->reg_mutex);
-		kfree(mt7530);
-		return ERR_PTR(ret);
-	}
-
-	/* magic vodoo */
+	/* magic vodoo: fix HWTRAP before programming VLAN/port state so
+	 * the configuration is built on the corrected port mapping.
+	 */
 	if (!IS_ENABLED(CONFIG_SOC_MT7621) && bus) {
 		u32 hwtrap;
 
@@ -1824,6 +1812,20 @@ mt7530_probe(struct device *dev, void __iomem *base, struct mii_bus *bus, int vl
 			kfree(mt7530);
 			return ERR_PTR(ret);
 		}
+	}
+
+	/* the very first apply must program the whole table */
+	bitmap_fill(mt7530->vlan_dirty, MT7530_NUM_VLANS);
+	ret = mt7530_apply_config(swdev);
+	if (ret) {
+		/* a VTCR timeout leaves hardware and software VLAN
+		 * tables diverged; do not publish such a switch
+		 */
+		dev_err(dev, "failed to apply initial switch config: %d\n",
+			ret);
+		mutex_destroy(&mt7530->reg_mutex);
+		kfree(mt7530);
+		return ERR_PTR(ret);
 	}
 
 	/*
