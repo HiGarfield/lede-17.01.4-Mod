@@ -2266,6 +2266,29 @@ static void fast_classifier_free_connections(void)
 
 		conn = hlist_entry(free_list.first, struct sfe_connection, hl);
 		hlist_del(&conn->hl);
+
+		if (conn->offloaded) {
+			struct fast_classifier_tuple fc_msg;
+
+			memset(&fc_msg, 0, sizeof(fc_msg));
+			if (conn->is_v4) {
+				fc_msg.ethertype = AF_INET;
+				fc_msg.src_saddr.in = *((struct in_addr *)&conn->sic->src_ip);
+				fc_msg.dst_saddr.in = *((struct in_addr *)&conn->sic->dest_ip_xlate);
+			} else {
+				fc_msg.ethertype = AF_INET6;
+				fc_msg.src_saddr.in6 = *((struct in6_addr *)&conn->sic->src_ip);
+				fc_msg.dst_saddr.in6 = *((struct in6_addr *)&conn->sic->dest_ip_xlate);
+			}
+
+			fc_msg.proto = conn->sic->protocol;
+			fc_msg.sport = conn->sic->src_port;
+			fc_msg.dport = conn->sic->dest_port_xlate;
+			memcpy(fc_msg.smac, conn->smac, ETH_ALEN);
+			memcpy(fc_msg.dmac, conn->dmac, ETH_ALEN);
+			fast_classifier_send_genl_msg(FAST_CLASSIFIER_C_DONE, &fc_msg);
+		}
+
 		dev_put(conn->sic->dest_dev);
 		dev_put(conn->sic->src_dev);
 		kfree(conn->sic);
