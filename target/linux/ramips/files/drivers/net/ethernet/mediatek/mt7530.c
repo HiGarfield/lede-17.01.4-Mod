@@ -445,20 +445,6 @@ mt7530_read_reg(struct mt7530_priv *priv, u32 reg, u32 *val)
 	return 0;
 }
 
-/* The MIB getters only report numbers: show zero instead of a bogus
- * counter when the bus read failed.
- */
-static u32
-mt7530_r32(struct mt7530_priv *priv, u32 reg)
-{
-	u32 val;
-
-	if (mt7530_read_reg(priv, reg, &val))
-		return 0;
-
-	return val;
-}
-
 static int
 mt7530_w32(struct mt7530_priv *priv, u32 reg, u32 val)
 {
@@ -1317,23 +1303,29 @@ static int mt7530_set_port_link(struct switch_dev *sw_dev, int port,
 	return ret;
 }
 
-static u64 get_mib_counter(struct mt7530_priv *priv, int i, int port)
+static int get_mib_counter(struct mt7530_priv *priv, int i, int port,
+			   u64 *val)
 {
 	unsigned int port_base;
-	u64 lo;
+	u32 lo, hi = 0;
+	int ret;
 
 	port_base = MT7621_MIB_COUNTER_BASE +
 		    MT7621_MIB_COUNTER_PORT_OFFSET * port;
 
-	lo = mt7530_r32(priv, port_base + mt7621_mibs[i].offset);
+	ret = mt7530_read_reg(priv, port_base + mt7621_mibs[i].offset, &lo);
+	if (ret)
+		return ret;
 	if (mt7621_mibs[i].size == 2) {
-		u64 hi;
-
-		hi = mt7530_r32(priv, port_base + mt7621_mibs[i].offset + 4);
-		lo |= hi << 32;
+		ret = mt7530_read_reg(priv,
+				      port_base + mt7621_mibs[i].offset + 4,
+				      &hi);
+		if (ret)
+			return ret;
 	}
 
-	return lo;
+	*val = ((u64)hi << 32) | lo;
+	return 0;
 }
 
 /* snprintf() returns the length it would have written, not the length
@@ -1380,7 +1372,10 @@ static int mt7621_sw_get_port_mib(struct switch_dev *dev,
 
 		mt7530_mib_append(buf, sizeof(priv->mib_buf), &len,
 				  "%-11s: ", mt7621_mibs[i].name);
-		counter = get_mib_counter(priv, i, val->port_vlan);
+		if (get_mib_counter(priv, i, val->port_vlan, &counter)) {
+			mutex_unlock(&priv->reg_mutex);
+			return -EIO;
+		}
 		mt7530_mib_append(buf, sizeof(priv->mib_buf), &len,
 				  "%llu\n", counter);
 	}
@@ -1393,17 +1388,19 @@ static int mt7621_sw_get_port_mib(struct switch_dev *dev,
 	return 0;
 }
 
-static u64 get_mib_counter_7620(struct mt7530_priv *priv, int i)
+static int get_mib_counter_7620(struct mt7530_priv *priv, int i, u32 *val)
 {
-	return mt7530_r32(priv, MT7620_MIB_COUNTER_BASE + mt7620_mibs[i].offset);
+	return mt7530_read_reg(priv,
+			MT7620_MIB_COUNTER_BASE + mt7620_mibs[i].offset, val);
 }
 
-static u64 get_mib_counter_port_7620(struct mt7530_priv *priv, int i, int port)
+static int get_mib_counter_port_7620(struct mt7530_priv *priv, int i, int port,
+				     u32 *val)
 {
-	return mt7530_r32(priv,
+	return mt7530_read_reg(priv,
 			MT7620_MIB_COUNTER_BASE_PORT +
 			(MT7620_MIB_COUNTER_PORT_OFFSET * port) +
-			mt7620_port_mibs[i].offset);
+			mt7620_port_mibs[i].offset, val);
 }
 
 static int mt7530_sw_get_mib(struct switch_dev *dev,
@@ -1421,13 +1418,16 @@ static int mt7530_sw_get_mib(struct switch_dev *dev,
 			  "Switch MIB counters\n");
 
 	for (i = 0; i < ARRAY_SIZE(mt7620_mibs); ++i) {
-		u64 counter;
+		u32 counter;
 
 		mt7530_mib_append(buf, sizeof(priv->mib_buf), &len,
 				  "%-11s: ", mt7620_mibs[i].name);
-		counter = get_mib_counter_7620(priv, i);
+		if (get_mib_counter_7620(priv, i, &counter)) {
+			mutex_unlock(&priv->reg_mutex);
+			return -EIO;
+		}
 		mt7530_mib_append(buf, sizeof(priv->mib_buf), &len,
-				  "%llu\n", counter);
+				  "%u\n", counter);
 	}
 
 	val->value.s = buf;
@@ -1456,13 +1456,17 @@ static int mt7530_sw_get_port_mib(struct switch_dev *dev,
 			  "Port %d MIB counters\n", val->port_vlan);
 
 	for (i = 0; i < ARRAY_SIZE(mt7620_port_mibs); ++i) {
-		u64 counter;
+		u32 counter;
 
 		mt7530_mib_append(buf, sizeof(priv->mib_buf), &len,
 				  "%-11s: ", mt7620_port_mibs[i].name);
-		counter = get_mib_counter_port_7620(priv, i, val->port_vlan);
+		if (get_mib_counter_port_7620(priv, i, val->port_vlan,
+					      &counter)) {
+			mutex_unlock(&priv->reg_mutex);
+			return -EIO;
+		}
 		mt7530_mib_append(buf, sizeof(priv->mib_buf), &len,
-				  "%llu\n", counter);
+				  "%u\n", counter);
 	}
 
 	val->value.s = buf;
@@ -1477,16 +1481,25 @@ static int mt7530_get_port_stats(struct switch_dev *dev, int port,
 					struct switch_port_stats *stats)
 {
 	struct mt7530_priv *priv = container_of(dev, struct mt7530_priv, swdev);
+	u32 tx, rx;
+	int ret;
 
 	if (port < 0 || port >= MT7530_NUM_PORTS)
 		return -EINVAL;
 
 	mutex_lock(&priv->reg_mutex);
 
-	stats->tx_bytes = get_mib_counter_port_7620(priv, MT7530_PORT_MIB_TXB_ID, port);
-	stats->rx_bytes = get_mib_counter_port_7620(priv, MT7530_PORT_MIB_RXB_ID, port);
-
+	ret = get_mib_counter_port_7620(priv, MT7530_PORT_MIB_TXB_ID, port,
+					&tx);
+	if (!ret)
+		ret = get_mib_counter_port_7620(priv, MT7530_PORT_MIB_RXB_ID,
+						port, &rx);
 	mutex_unlock(&priv->reg_mutex);
+	if (ret)
+		return ret;
+
+	stats->tx_bytes = tx;
+	stats->rx_bytes = rx;
 
 	return 0;
 }
@@ -1496,14 +1509,19 @@ static int mt7621_get_port_stats(struct switch_dev *dev, int port,
 {
 	struct mt7530_priv *priv = container_of(dev, struct mt7530_priv, swdev);
 	u64 tx, rx;
+	int ret;
 
 	if (port < 0 || port >= MT7530_NUM_PORTS)
 		return -EINVAL;
 
 	mutex_lock(&priv->reg_mutex);
 
-	tx = get_mib_counter(priv, MT7621_PORT_MIB_TXB_ID, port);
-	rx = get_mib_counter(priv, MT7621_PORT_MIB_RXB_ID, port);
+	ret = get_mib_counter(priv, MT7621_PORT_MIB_TXB_ID, port, &tx);
+	if (!ret)
+		ret = get_mib_counter(priv, MT7621_PORT_MIB_RXB_ID, port, &rx);
+	mutex_unlock(&priv->reg_mutex);
+	if (ret)
+		return ret;
 
 	/* The MT7621 byte counters are 64 bit, while swconfig's
 	 * switch_port_stats uses unsigned long (32 bit on ramips). An
@@ -1512,8 +1530,6 @@ static int mt7621_get_port_stats(struct switch_dev *dev, int port,
 	 */
 	stats->tx_bytes = (unsigned long)min_t(u64, tx, ~0UL);
 	stats->rx_bytes = (unsigned long)min_t(u64, rx, ~0UL);
-
-	mutex_unlock(&priv->reg_mutex);
 
 	return 0;
 }
