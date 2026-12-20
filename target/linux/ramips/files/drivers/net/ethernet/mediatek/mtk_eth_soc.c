@@ -702,12 +702,18 @@ static int fe_vlan_rx_add_vid(struct net_device *dev,
 	 * a VID must stay without a slot; fe_fix_features() blocks the
 	 * offload until it is gone.
 	 */
-	if (priv->vlan_offload_conflict)
+	if (priv->vlan_offload_conflict) {
+		if (!test_bit(idx, &priv->vlan_map) ||
+		    priv->vlan_vid[idx] != vid)
+			set_bit(vid, priv->unprogrammed_vids);
 		return 0;
+	}
 
 	if (test_bit(idx, &priv->vlan_map)) {
-		if (priv->vlan_vid[idx] == vid)
+		if (priv->vlan_vid[idx] == vid) {
+			clear_bit(vid, priv->unprogrammed_vids);
 			return 0;
+		}
 
 		/* The hardware resolves the VIDX field of txd4 through
 		 * this slot, so two VIDs with the same hash cannot both
@@ -720,6 +726,7 @@ static int fe_vlan_rx_add_vid(struct net_device *dev,
 			    "TX VLAN offload disabled: VID %u collides with VID %u in slot %u\n",
 			    vid, priv->vlan_vid[idx], idx);
 		priv->vlan_offload_conflict = true;
+		set_bit(vid, priv->unprogrammed_vids);
 		/* Never touch dev->wanted_features: it records the user's
 		 * ethtool -K choice. fe_fix_features() strips the feature
 		 * from dev->features while the conflict lasts, and clearing
@@ -735,6 +742,7 @@ static int fe_vlan_rx_add_vid(struct net_device *dev,
 	fe_vlan_write_slot(priv, idx, vid);
 	priv->vlan_vid[idx] = vid;
 	set_bit(idx, &priv->vlan_map);
+	clear_bit(vid, priv->unprogrammed_vids);
 
 	return 0;
 }
@@ -752,6 +760,7 @@ static int fe_vlan_rx_kill_vid(struct net_device *dev,
 		return -EINVAL;
 
 	clear_bit(vid, priv->active_vids);
+	clear_bit(vid, priv->unprogrammed_vids);
 
 	/* Clear the register slot as well as the bookkeeping bit, so a
 	 * removed VID does not keep matching in hardware.
@@ -761,13 +770,11 @@ static int fe_vlan_rx_kill_vid(struct net_device *dev,
 		clear_bit(idx, &priv->vlan_map);
 	}
 
-	/* VIDs registered while the feature was off were never
-	 * programmed into a slot, so offload may only come back once
-	 * every registered VID is gone; otherwise those frames would
-	 * be mistagged by the stale table.
+	/* Offload may resume once every VID that lacked a slot has been
+	 * removed; VIDs that still own a programmed slot are safe.
 	 */
 	if (priv->vlan_offload_conflict &&
-	    bitmap_empty(priv->active_vids, VLAN_N_VID)) {
+	    bitmap_empty(priv->unprogrammed_vids, VLAN_N_VID)) {
 		/* Drop the block and let the core recompute dev->features
 		 * from dev->wanted_features, which still reflects the
 		 * user's most recent ethtool -K command.
@@ -1752,6 +1759,7 @@ static int fe_hw_init(struct net_device *dev)
 		 * wanted_features and features diverged.
 		 */
 		bitmap_clear(priv->active_vids, 0, VLAN_N_VID);
+		bitmap_clear(priv->unprogrammed_vids, 0, VLAN_N_VID);
 		priv->vlan_offload_conflict = false;
 	}
 

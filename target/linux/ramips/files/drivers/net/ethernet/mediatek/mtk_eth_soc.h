@@ -545,6 +545,11 @@ struct fe_priv {
 	u16				vlan_vid[16];
 	/* every VID registered through ndo_vlan_rx_add_vid() */
 	DECLARE_BITMAP(active_vids, VLAN_N_VID);
+	/* VIDs that currently have no hardware hash slot (collision while
+	 * conflict handling is active); offload can resume once this is
+	 * empty again.
+	 */
+	DECLARE_BITMAP(unprogrammed_vids, VLAN_N_VID);
 	/* set while a hash collision forces TX VLAN offload off. The
 	 * feature is removed by fe_fix_features(); dev->wanted_features
 	 * is deliberately left untouched so it keeps the user's choice.
