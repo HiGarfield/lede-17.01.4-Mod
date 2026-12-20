@@ -1817,11 +1817,24 @@ static int esw_probe(struct platform_device *pdev)
 	mutex_init(&esw->mii_lock);
 	mutex_init(&esw->update_lock);
 
-	/* The switch owns its reset line; pulse it before programming the
-	 * hardware so a reset from the FE driver or bootloader cannot
-	 * leave stale VLAN/port state behind.
+	/* Preserve the bootloader's DIS_PORT configuration across the
+	 * hardware reset: esw_hw_init() reads POC0 to honour ports that
+	 * the bootloader left disabled.
 	 */
-	fe_reset(RT305X_RESET_ESW);
+	{
+		u32 boot_disable = esw_get_port_disable(esw);
+
+		/* The switch owns its reset line; pulse it before
+		 * programming the hardware so a reset from the FE driver
+		 * or bootloader cannot leave stale VLAN/port state behind.
+		 */
+		fe_reset(RT305X_RESET_ESW);
+		if (boot_disable)
+			esw_rmw(esw, RT305X_ESW_REG_POC0,
+				RT305X_ESW_POC0_DIS_PORT_M <<
+				RT305X_ESW_POC0_DIS_PORT_S,
+				boot_disable << RT305X_ESW_POC0_DIS_PORT_S);
+	}
 
 	/* Programming the switch can raise port-change status. Keep all
 	 * sources masked until the handler is actually registered below;
