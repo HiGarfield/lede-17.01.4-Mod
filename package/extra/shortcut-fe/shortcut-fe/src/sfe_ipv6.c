@@ -3704,7 +3704,9 @@ int sfe_ipv6_register_flow_cookie_cb(sfe_ipv6_flow_cookie_set_func_t cb)
 {
 	struct sfe_ipv6 *si = &__si6;
 
-	BUG_ON(!cb);
+	if (!cb) {
+		return -EINVAL;
+	}
 
 	spin_lock_bh(&si->lock);
 	if (si->flow_cookie_set_func) {

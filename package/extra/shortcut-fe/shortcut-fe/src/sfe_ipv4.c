@@ -3615,7 +3615,9 @@ int sfe_register_flow_cookie_cb(flow_cookie_set_func_t cb)
 {
 	struct sfe_ipv4 *si = &__si;
 
-	BUG_ON(!cb);
+	if (!cb) {
+		return -EINVAL;
+	}
 
 	spin_lock_bh(&si->lock);
 	if (si->flow_cookie_set_func) {
