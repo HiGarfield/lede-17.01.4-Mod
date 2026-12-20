@@ -472,8 +472,8 @@ static unsigned esw_get_port_disable(struct rt305x_esw *esw)
 
 static void esw_phy_power(struct rt305x_esw *esw, int port, bool up)
 {
-	u32 val = up ? (BMCR_FULLDPLX | BMCR_ANENABLE | BMCR_SPEED100)
-		     : BMCR_PDOWN;
+	u32 val = up ? (BMCR_FULLDPLX | BMCR_ANENABLE | BMCR_ANRESTART |
+			BMCR_SPEED100) : BMCR_PDOWN;
 
 	if (rt305x_mii_write(esw, port, MII_BMCR, val))
 		dev_warn(esw->dev, "port %d: PHY power-%s failed\n",
