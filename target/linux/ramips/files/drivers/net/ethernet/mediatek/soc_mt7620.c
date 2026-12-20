@@ -346,6 +346,10 @@ static void mt7620_port_init_locked(struct fe_priv *priv,
 			 "port %d - invalid phy mode, using rgmii for fixed link\n",
 			 id);
 		mask = 0;
+		/* Match the explicit RGMII case: preserve the existing
+		 * reset/bootloader delay configuration.
+		 */
+		mask_delay = 0;
 		break;
 	}
 
