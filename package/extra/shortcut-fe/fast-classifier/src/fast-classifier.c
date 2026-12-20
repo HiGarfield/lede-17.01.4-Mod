@@ -756,7 +756,6 @@ fast_classifier_add_conn(struct sfe_connection *conn)
 
 	hash_add(fc_conn_ht, &conn->hl, key);
 	sfe_connections_size++;
-	spin_unlock_bh(&sfe_connections_lock);
 
 	DEBUG_TRACE(" -> adding item to sfe_connections, new size: %d\n", sfe_connections_size);
 
@@ -767,6 +766,8 @@ fast_classifier_add_conn(struct sfe_connection *conn)
 		DEBUG_TRACE("new offloadable: key: %u proto: %d src_ip: %pI6 dst_ip: %pI6, src_port: %d, dst_port: %d\n",
 				key, sic->protocol, &(sic->src_ip), &(sic->dest_ip), sic->src_port, sic->dest_port);
 	}
+
+	spin_unlock_bh(&sfe_connections_lock);
 
 	return conn;
 }
