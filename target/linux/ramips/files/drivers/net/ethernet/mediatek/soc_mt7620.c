@@ -36,10 +36,6 @@
 #define MT7620_L4_VALID		BIT(23)
 #define MT7621_L4_VALID		BIT(24)
 
-#define MT7620_TX_DMA_UDF	BIT(15)
-#define MT7621_TX_DMA_UDF	BIT(19)
-#define TX_DMA_FP_BMAP		((0xff) << 19)
-
 #define CDMA_ICS_EN		BIT(2)
 #define CDMA_UCS_EN		BIT(1)
 #define CDMA_TCS_EN		BIT(0)
@@ -488,13 +484,12 @@ static int mt7620_fwd_config(struct fe_priv *priv)
 
 static void mt7620_tx_dma(struct fe_tx_dma *txd)
 {
-	/* The core only fills TX_DMA_DESP4_DEF itself when the SoC does
-	 * not provide a tx_dma callback. MT7620 uses a different txd4
-	 * layout: the forwarding-port bitmap and the UDF bit must be
-	 * programmed here. An empty callback left txd4 at zero on every
-	 * transmit, dropping queue/port selection and offload flags.
+	/* Leave the forwarding-port bitmap at zero so the switch routes
+	 * by destination address. The MT7620 txd4 layout places FP_BMAP
+	 * at bits 27:20 and UDF at 19:15, not at the legacy QN/PN offsets
+	 * used by the core's TX_DMA_DESP4_DEF default.
 	 */
-	txd->txd4 = TX_DMA_FP_BMAP | MT7620_TX_DMA_UDF;
+	txd->txd4 = 0;
 }
 
 static void mt7620_init_data(struct fe_soc_data *data,
