@@ -249,7 +249,7 @@ struct sfe_ipv4_connection_match {
 	 * Packet transmit information.
 	 */
 	struct net_device *xmit_dev;	/* Network device on which to transmit */
-	unsigned short int xmit_dev_mtu;
+	unsigned int xmit_dev_mtu;
 					/* Interface MTU */
 	u16 xmit_dest_mac[ETH_ALEN / 2];
 					/* Destination MAC address to use when forwarding */
