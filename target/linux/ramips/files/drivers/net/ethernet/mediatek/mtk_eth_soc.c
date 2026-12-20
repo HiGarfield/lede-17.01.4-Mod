@@ -2409,13 +2409,26 @@ static void fe_uninit(struct net_device *dev)
 	fe_mdio_cleanup(priv);
 }
 
+static void fe_restore_phy_state_locked(struct phy_device *phydev,
+					int autoneg, int speed, int duplex,
+					u32 advertising, u32 lp_advertising,
+					u32 supported)
+{
+	phydev->autoneg = autoneg;
+	phydev->speed = speed;
+	phydev->duplex = duplex;
+	phydev->advertising = advertising;
+	phydev->lp_advertising = lp_advertising;
+	phydev->supported = supported;
+}
+
 static int fe_do_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 {
 	struct fe_priv *priv = netdev_priv(dev);
 	struct phy_device *phydev = priv->phy_dev;
 	struct mii_ioctl_data *mii_data;
 	int old_autoneg = 0, old_speed = 0, old_duplex = 0;
-	u32 old_advertising = 0;
+	u32 old_advertising = 0, old_lp_advertising = 0, old_supported = 0;
 	u16 val;
 	bool change_autoneg = false;
 	int ret;
@@ -2446,6 +2459,8 @@ static int fe_do_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 		old_speed = phydev->speed;
 		old_duplex = phydev->duplex;
 		old_advertising = phydev->advertising;
+		old_lp_advertising = phydev->lp_advertising;
+		old_supported = phydev->supported;
 		if (mii_data->phy_id == phydev->addr) {
 			switch (mii_data->reg_num) {
 			case MII_BMCR:
@@ -2487,19 +2502,46 @@ static int fe_do_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 			 * PHY field updates rather than report settings
 			 * that hardware never received.
 			 */
-			phydev->autoneg = old_autoneg;
-			phydev->speed = old_speed;
-			phydev->duplex = old_duplex;
-			phydev->advertising = old_advertising;
+			fe_restore_phy_state_locked(phydev, old_autoneg,
+						    old_speed, old_duplex,
+						    old_advertising,
+						    old_lp_advertising,
+						    old_supported);
 		}
 		mutex_unlock(&phydev->lock);
 		if (ret < 0)
 			return ret;
 		if (mii_data->phy_id == phydev->addr &&
-		    mii_data->reg_num == MII_BMCR && (val & BMCR_RESET))
-			return phy_init_hw(phydev);
-		if (change_autoneg)
-			return phy_start_aneg(phydev);
+		    mii_data->reg_num == MII_BMCR && (val & BMCR_RESET)) {
+			ret = phy_init_hw(phydev);
+			if (ret) {
+				mutex_lock(&phydev->lock);
+				fe_restore_phy_state_locked(phydev,
+							    old_autoneg,
+							    old_speed,
+							    old_duplex,
+							    old_advertising,
+							    old_lp_advertising,
+							    old_supported);
+				mutex_unlock(&phydev->lock);
+			}
+			return ret;
+		}
+		if (change_autoneg) {
+			ret = phy_start_aneg(phydev);
+			if (ret < 0) {
+				mutex_lock(&phydev->lock);
+				fe_restore_phy_state_locked(phydev,
+							    old_autoneg,
+							    old_speed,
+							    old_duplex,
+							    old_advertising,
+							    old_lp_advertising,
+							    old_supported);
+				mutex_unlock(&phydev->lock);
+			}
+			return ret;
+		}
 		return 0;
 	default:
 		return phy_mii_ioctl(phydev, ifr, cmd);
