@@ -31,6 +31,8 @@
 #define GSW_IRQ_DISABLED	0
 /* set once teardown has taken the irq action down */
 #define GSW_IRQ_TORNDOWN	1
+/* set once mt7621_gsw_enable_irq() balanced the init disable_irq() */
+#define GSW_IRQ_ENABLED		2
 
 /* Serialise the teardown decision in gsw_irq_reenable() against
  * mt7621_gsw_stop_irq()'s set_bit(GSW_IRQ_TORNDOWN) + free_irq().
@@ -614,6 +616,7 @@ int mtk_gsw_init(struct fe_priv *priv)
 		 * INIT_WORK() on a live work_struct corrupts its list node.
 		 */
 		clear_bit(GSW_IRQ_DISABLED, &gsw->irq_state);
+		clear_bit(GSW_IRQ_ENABLED, &gsw->irq_state);
 		/* Clear the teardown flag under the same lock that
 		 * gsw_irq_reenable() reads it with, so every write to
 		 * GSW_IRQ_TORNDOWN is ordered against every decision
@@ -732,7 +735,8 @@ void mt7621_gsw_enable_irq(struct fe_priv *priv)
 	mutex_lock(&gsw_teardown_lock);
 	gsw = (struct mt7620_gsw *)priv->soc->swpriv;
 	if (!gsw || !gsw->irq ||
-	    test_bit(GSW_IRQ_TORNDOWN, &gsw->irq_state)) {
+	    test_bit(GSW_IRQ_TORNDOWN, &gsw->irq_state) ||
+	    test_bit(GSW_IRQ_ENABLED, &gsw->irq_state)) {
 		mutex_unlock(&gsw_teardown_lock);
 		return;
 	}
@@ -743,8 +747,10 @@ void mt7621_gsw_enable_irq(struct fe_priv *priv)
 	if (err)
 		dev_err(gsw->dev, "failed to unmask switch interrupts: %d\n",
 			err);
-	else
+	else {
 		enable_irq(gsw->irq);
+		set_bit(GSW_IRQ_ENABLED, &gsw->irq_state);
+	}
 	mutex_unlock(&gsw_teardown_lock);
 }
 EXPORT_SYMBOL_GPL(mt7621_gsw_enable_irq);
@@ -832,6 +838,7 @@ static void mt7621_gsw_stop_irq(struct mt7620_gsw *gsw,
 	 * drained the work, so the guard is stable; just clear it.
 	 */
 	clear_bit(GSW_IRQ_DISABLED, &gsw->irq_state);
+	clear_bit(GSW_IRQ_ENABLED, &gsw->irq_state);
 
 	gsw->priv = NULL;
 }

@@ -85,6 +85,7 @@ static const u16 mt7621_reg_table[FE_REG_COUNT] = {
 
 static int mt7621_gsw_config(struct fe_priv *priv)
 {
+	bool config_attempted = false;
 	int ret;
 
 	/* Wrap the whole config sequence so the devm GSW object stays
@@ -127,11 +128,16 @@ static int mt7621_gsw_config(struct fe_priv *priv)
 	 * fully undo, and a racing GSW unbind must not leave a newly
 	 * registered switch behind after releasing its devm mapping.
 	 */
+	config_attempted = true;
 	ret = fe_probe_and_register_switch(priv, NULL, priv->mii_bus, 1);
 
 out_reader:
 	fe_gsw_reader_exit();
-	if (!ret)
+	/* Even if switch_dev registration failed, the live netdev still
+	 * needs link IRQ updates now that the MDIO bus exists. The helper
+	 * is idempotent if fe_init() retries switch_config().
+	 */
+	if (config_attempted)
 		mt7621_gsw_enable_irq(priv);
 	return ret;
 }
