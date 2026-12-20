@@ -244,6 +244,8 @@ static void mt7620_port_init_locked(struct fe_priv *priv,
 	int phy_mode, size, id;
 	int shift = 12;
 	u32 mask = 0;
+	u32 val_delay = 0;
+	u32 mask_delay = GSW_REG_GPCx_TXDELAY | GSW_REG_GPCx_RXDELAY;
 	int min;
 
 	/* swpriv is cleared on gsw unbind/cleanup; do not dereference it
@@ -300,10 +302,26 @@ static void mt7620_port_init_locked(struct fe_priv *priv,
 	phy_mode = fe_get_phy_mode(priv, priv->phy->phy_node[id], np);
 	switch (phy_mode) {
 	case PHY_INTERFACE_MODE_RGMII:
+		mask = 0;
+		/* Do not change the reset/bootloader delay setup for plain
+		 * RGMII; only the explicit delay variants program GPCx.
+		 */
+		mask_delay = 0;
+		break;
 	case PHY_INTERFACE_MODE_RGMII_ID:
+		mask = 0;
+		val_delay |= GSW_REG_GPCx_TXDELAY;
+		val_delay &= ~GSW_REG_GPCx_RXDELAY;
+		break;
 	case PHY_INTERFACE_MODE_RGMII_RXID:
+		mask = 0;
+		val_delay &= ~GSW_REG_GPCx_TXDELAY;
+		val_delay &= ~GSW_REG_GPCx_RXDELAY;
+		break;
 	case PHY_INTERFACE_MODE_RGMII_TXID:
 		mask = 0;
+		val_delay |= GSW_REG_GPCx_TXDELAY;
+		val_delay |= GSW_REG_GPCx_RXDELAY;
 		break;
 	case PHY_INTERFACE_MODE_MII:
 		mask = 1;
@@ -335,6 +353,13 @@ static void mt7620_port_init_locked(struct fe_priv *priv,
 	 * drivers touching this shared register
 	 */
 	rt_sysc_m32(3 << shift, mask << shift, SYSC_REG_CFG1);
+
+	if (mask_delay && (id == 4 || id == 5)) {
+		u32 reg = (id == 4) ? GSW_REG_GPC2 : GSW_REG_GPC1;
+		u32 val = mtk_switch_r32(gsw, reg) & ~mask_delay;
+
+		mtk_switch_w32(gsw, val | (val_delay & mask_delay), reg);
+	}
 
 	if (priv->phy->phy_fixed[id]) {
 		const __be32 *link = priv->phy->phy_fixed[id];
