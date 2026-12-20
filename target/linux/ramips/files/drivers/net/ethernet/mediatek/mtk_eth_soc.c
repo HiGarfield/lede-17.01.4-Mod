@@ -2403,12 +2403,82 @@ static void fe_uninit(struct net_device *dev)
 static int fe_do_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 {
 	struct fe_priv *priv = netdev_priv(dev);
+	struct phy_device *phydev = priv->phy_dev;
+	struct mii_ioctl_data *mii_data;
+	u16 val;
+	bool change_autoneg = false;
+	int ret;
 
-	if (!priv->phy_dev)
+	if (!phydev)
 		return -ENODEV;
 
-
-	return phy_mii_ioctl(priv->phy_dev, ifr, cmd);
+	mii_data = if_mii(ifr);
+	switch (cmd) {
+	case SIOCGMIIPHY:
+		mii_data->phy_id = phydev->addr;
+		/* fall through */
+	case SIOCGMIIREG:
+		ret = mdiobus_read(phydev->bus, mii_data->phy_id,
+				   mii_data->reg_num);
+		if (ret < 0)
+			return ret;
+		mii_data->val_out = ret;
+		return 0;
+	case SIOCSMIIREG:
+		val = mii_data->val_in;
+		/* phy_mii_ioctl() updates phydev fields without
+		 * phydev->lock on Linux 4.4; serialize the same fields
+		 * and the MDIO write against the PHY state machine.
+		 */
+		mutex_lock(&phydev->lock);
+		if (mii_data->phy_id == phydev->addr) {
+			switch (mii_data->reg_num) {
+			case MII_BMCR:
+				if ((val & (BMCR_RESET |
+					    BMCR_ANENABLE)) == 0) {
+					if (phydev->autoneg ==
+					    AUTONEG_ENABLE)
+						change_autoneg = true;
+					phydev->autoneg = AUTONEG_DISABLE;
+					phydev->duplex =
+						(val & BMCR_FULLDPLX) ?
+						DUPLEX_FULL : DUPLEX_HALF;
+					if (val & BMCR_SPEED1000)
+						phydev->speed = SPEED_1000;
+					else if (val & BMCR_SPEED100)
+						phydev->speed = SPEED_100;
+					else
+						phydev->speed = SPEED_10;
+				} else {
+					if (phydev->autoneg ==
+					    AUTONEG_DISABLE)
+						change_autoneg = true;
+					phydev->autoneg = AUTONEG_ENABLE;
+				}
+				break;
+			case MII_ADVERTISE:
+				phydev->advertising =
+					mii_adv_to_ethtool_adv_t(val);
+				change_autoneg = true;
+				break;
+			default:
+				break;
+			}
+		}
+		ret = mdiobus_write(phydev->bus, mii_data->phy_id,
+				    mii_data->reg_num, val);
+		mutex_unlock(&phydev->lock);
+		if (ret < 0)
+			return ret;
+		if (mii_data->phy_id == phydev->addr &&
+		    mii_data->reg_num == MII_BMCR && (val & BMCR_RESET))
+			return phy_init_hw(phydev);
+		if (change_autoneg)
+			return phy_start_aneg(phydev);
+		return 0;
+	default:
+		return phy_mii_ioctl(phydev, ifr, cmd);
+	}
 }
 
 int fe_realloc_dma(struct fe_priv *priv, u16 new_tx_size, u16 new_rx_size,
