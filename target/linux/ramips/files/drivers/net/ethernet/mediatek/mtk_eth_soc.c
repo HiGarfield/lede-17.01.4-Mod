@@ -2405,6 +2405,8 @@ static int fe_do_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 	struct fe_priv *priv = netdev_priv(dev);
 	struct phy_device *phydev = priv->phy_dev;
 	struct mii_ioctl_data *mii_data;
+	int old_autoneg = 0, old_speed = 0, old_duplex = 0;
+	u32 old_advertising = 0;
 	u16 val;
 	bool change_autoneg = false;
 	int ret;
@@ -2431,6 +2433,10 @@ static int fe_do_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 		 * and the MDIO write against the PHY state machine.
 		 */
 		mutex_lock(&phydev->lock);
+		old_autoneg = phydev->autoneg;
+		old_speed = phydev->speed;
+		old_duplex = phydev->duplex;
+		old_advertising = phydev->advertising;
 		if (mii_data->phy_id == phydev->addr) {
 			switch (mii_data->reg_num) {
 			case MII_BMCR:
@@ -2467,6 +2473,16 @@ static int fe_do_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 		}
 		ret = mdiobus_write(phydev->bus, mii_data->phy_id,
 				    mii_data->reg_num, val);
+		if (ret < 0) {
+			/* The register write failed, so undo the cached
+			 * PHY field updates rather than report settings
+			 * that hardware never received.
+			 */
+			phydev->autoneg = old_autoneg;
+			phydev->speed = old_speed;
+			phydev->duplex = old_duplex;
+			phydev->advertising = old_advertising;
+		}
 		mutex_unlock(&phydev->lock);
 		if (ret < 0)
 			return ret;
