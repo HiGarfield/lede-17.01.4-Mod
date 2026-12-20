@@ -179,7 +179,7 @@ out_reader:
 	fe_gsw_reader_exit();
 }
 
-static void mt7620_auto_poll(struct mt7620_gsw *gsw)
+static void mt7620_auto_poll(struct mt7620_gsw *gsw, int port)
 {
 	int phy;
 	int lsb = -1, msb = 0;
@@ -192,6 +192,28 @@ static void mt7620_auto_poll(struct mt7620_gsw *gsw)
 
 	if (lsb < 0)
 		return;
+
+	/* The hardware polling register takes an address range; a single
+	 * start == end address is not accepted, so widen it without
+	 * overflowing the 5-bit MDIO address field.
+	 */
+	if (lsb == msb) {
+		if (port == 4) {
+			if (msb < PHY_MAX_ADDR - 1)
+				msb++;
+			else if (lsb > 0)
+				lsb--;
+		} else if (port == 5) {
+			if (lsb > 0)
+				lsb--;
+			else if (msb < PHY_MAX_ADDR - 1)
+				msb++;
+		} else if (msb < PHY_MAX_ADDR - 1) {
+			msb++;
+		} else if (lsb > 0) {
+			lsb--;
+		}
+	}
 
 	mtk_switch_w32(gsw, PHY_AN_EN | PHY_PRE_EN | PMY_MDC_CONF(5) |
 		(msb << 8) | lsb, ESW_PHY_POLLING);
@@ -420,8 +442,8 @@ invalid_fixed_link:
 			return;
 
 		mtk_switch_w32(gsw, val, GSW_REG_PORT_PMCR(id));
-		gsw->autopoll |= BIT(id);
-		mt7620_auto_poll(gsw);
+		gsw->autopoll |= BIT(priv->phy->phy[id]->addr);
+		mt7620_auto_poll(gsw, id);
 	}
 }
 
