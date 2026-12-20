@@ -260,18 +260,41 @@ static void fe_set_msglevel(struct net_device *dev, u32 value)
 static int fe_nway_reset(struct net_device *dev)
 {
 	struct fe_priv *priv = netdev_priv(dev);
+	struct phy_device *phydev = priv->phy_dev;
+	int old_autoneg, old_speed, old_duplex;
+	u32 old_advertising, old_lp_advertising, old_supported;
 	int err;
 
-	if (!priv->phy_dev)
+	if (!phydev)
 		return -EOPNOTSUPP;
+
+	mutex_lock(&phydev->lock);
+	old_autoneg = phydev->autoneg;
+	old_speed = phydev->speed;
+	old_duplex = phydev->duplex;
+	old_advertising = phydev->advertising;
+	old_lp_advertising = phydev->lp_advertising;
+	old_supported = phydev->supported;
+	mutex_unlock(&phydev->lock);
 
 	/* phy_start_aneg() takes phydev->lock and invokes the PHY
 	 * driver's own config_aneg() callback; genphy_restart_aneg()
 	 * did an unlocked BMCR read-modify-write and bypassed drivers
 	 * with custom aneg configuration.
 	 */
-	err = phy_start_aneg(priv->phy_dev);
-	return err < 0 ? err : 0;
+	err = phy_start_aneg(phydev);
+	if (err < 0) {
+		mutex_lock(&phydev->lock);
+		phydev->autoneg = old_autoneg;
+		phydev->speed = old_speed;
+		phydev->duplex = old_duplex;
+		phydev->advertising = old_advertising;
+		phydev->lp_advertising = old_lp_advertising;
+		phydev->supported = old_supported;
+		mutex_unlock(&phydev->lock);
+		return err;
+	}
+	return 0;
 }
 
 static u32 fe_get_link(struct net_device *dev)
