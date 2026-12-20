@@ -1690,7 +1690,7 @@ static bool sfe_ipv6_process_tcp_option_sack(const struct sfe_ipv6_tcp_hdr *th, 
 		}
 
 		if (kind == TCPOPT_SACK) {
-			u32 sack = 0;
+			u32 sack = *ack;
 			u8 re = 1 + 1;
 
 			if (unlikely((size < (1 + 1 + TCPOLEN_SACK_PERBLOCK))
@@ -1705,12 +1705,12 @@ static bool sfe_ipv6_process_tcp_option_sack(const struct sfe_ipv6_tcp_hdr *th, 
 				sack_re = ((u32)sptr[0] << 24) |
 					  ((u32)sptr[1] << 16) |
 					  ((u32)sptr[2] << 8) | sptr[3];
-				if (sack_re > sack) {
+				if ((s32)(sack_re - sack) > 0) {
 					sack = sack_re;
 				}
 				re += TCPOLEN_SACK_PERBLOCK;
 			}
-			if (sack > *ack) {
+			if ((s32)(sack - *ack) > 0) {
 				*ack = sack;
 			}
 			length += size;
