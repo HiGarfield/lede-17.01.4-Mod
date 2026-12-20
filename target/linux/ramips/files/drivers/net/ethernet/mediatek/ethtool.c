@@ -63,6 +63,9 @@ static int fe_apply_phy_settings(struct phy_device *phydev,
 				 struct ethtool_cmd *cmd)
 {
 	u32 speed = ethtool_cmd_speed(cmd);
+	int old_autoneg, old_speed, old_duplex;
+	u32 old_advertising, old_lp_advertising;
+	u8 old_mdix;
 	int err;
 
 	if (cmd->phy_address != phydev->addr)
@@ -83,6 +86,12 @@ static int fe_apply_phy_settings(struct phy_device *phydev,
 		return -EINVAL;
 
 	mutex_lock(&phydev->lock);
+	old_autoneg = phydev->autoneg;
+	old_speed = phydev->speed;
+	old_duplex = phydev->duplex;
+	old_advertising = phydev->advertising;
+	old_lp_advertising = phydev->lp_advertising;
+	old_mdix = phydev->mdix;
 	phydev->autoneg = cmd->autoneg;
 	phydev->speed = speed;
 	phydev->advertising = cmd->advertising;
@@ -95,7 +104,22 @@ static int fe_apply_phy_settings(struct phy_device *phydev,
 	mutex_unlock(&phydev->lock);
 
 	err = phy_start_aneg(phydev);
-	return err < 0 ? err : 0;
+	if (err < 0) {
+		/* The hardware write failed: do not leave the software
+		 * PHY state describing settings that were not applied.
+		 */
+		mutex_lock(&phydev->lock);
+		phydev->autoneg = old_autoneg;
+		phydev->speed = old_speed;
+		phydev->duplex = old_duplex;
+		phydev->advertising = old_advertising;
+		phydev->lp_advertising = old_lp_advertising;
+		phydev->mdix = old_mdix;
+		mutex_unlock(&phydev->lock);
+		return err;
+	}
+
+	return 0;
 }
 
 static int fe_set_settings(struct net_device *dev,
