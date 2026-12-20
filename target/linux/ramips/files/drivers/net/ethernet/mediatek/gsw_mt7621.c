@@ -515,6 +515,7 @@ static int mt7621_hw_init(struct mt7620_gsw *gsw, struct device_node *np)
 			continue;
 		}
 		mii_val &= ~BIT(11);
+		mii_val |= BMCR_ANRESTART | BMCR_ANENABLE | BMCR_SPEED100;
 		_mt7620_mii_write(gsw, i, 0, mii_val);
 	}
 
