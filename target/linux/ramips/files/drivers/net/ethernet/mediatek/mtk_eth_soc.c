@@ -2793,11 +2793,15 @@ static int fe_change_mtu(struct net_device *dev, int new_mtu)
 		return -EINVAL;
 
 	/* fe_jumbo_config() programs the jumbo ceiling in whole KiB units
-	 * and clamps it down to floor(rx_buf_size / 1024). Reject an MTU
-	 * whose largest possible frame does not fit that hardware ceiling
-	 * instead of reporting success and later dropping valid frames.
+	 * and clamps it down to floor(rx_buf_size / 1024). Only jumbo
+	 * MTUs on SoCs that actually program that field need the check;
+	 * normal MTUs disable jumbo mode, and MT7621's fe_jumbo_config()
+	 * is a no-op. Reject an MTU whose largest possible frame does not
+	 * fit the hardware ceiling instead of reporting success and later
+	 * dropping valid frames.
 	 */
-	{
+	if (new_mtu > ETH_DATA_LEN &&
+	    !IS_ENABLED(CONFIG_SOC_MT7621)) {
 		unsigned int max_units = new_buf / 1024;
 		unsigned int max_frame;
 
