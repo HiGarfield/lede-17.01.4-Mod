@@ -381,6 +381,8 @@ struct fe_phy {
 	const __be32		*phy_fixed[8];
 	/* bit i: mii_bus->phy_map[i] was successfully phy_attach()ed by us */
 	unsigned long		phy_attached;
+	/* bit i: at least one link state sample was processed for slot i */
+	unsigned long		link_seen;
 	int			duplex[8];
 	int			speed[8];
 	int			tx_fc[8];

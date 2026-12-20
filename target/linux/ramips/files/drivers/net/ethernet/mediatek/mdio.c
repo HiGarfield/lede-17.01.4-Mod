@@ -86,6 +86,13 @@ static void fe_phy_link_adjust(struct net_device *dev)
 		if (!phydev)
 			continue;
 
+		/* Always notify on the first sample, including a link-down
+		 * report, so the MAC carrier is initialized even when the
+		 * cached link value was already zero.
+		 */
+		if (!test_and_set_bit(i, &priv->phy->link_seen))
+			status_change = 1;
+
 		if (phydev->link)
 			if (priv->phy->duplex[i] != phydev->duplex ||
 			    priv->phy->speed[i] != phydev->speed)
@@ -286,6 +293,7 @@ int fe_connect_phy_node(struct fe_priv *priv, struct device_node *phy_node,
 	priv->phy->duplex[port] = 0;
 	priv->phy->tx_fc[port] = 0;
 	priv->phy->rx_fc[port] = 0;
+	clear_bit(port, &priv->phy->link_seen);
 	spin_unlock_irqrestore(&priv->phy->lock, flags);
 
 	return 0;
@@ -427,6 +435,7 @@ static int fe_phy_connect(struct fe_priv *priv)
 			priv->phy->duplex[i] = 0;
 			priv->phy->tx_fc[i] = 0;
 			priv->phy->rx_fc[i] = 0;
+			clear_bit(i, &priv->phy->link_seen);
 			if (!priv->phy_dev) {
 				priv->phy_dev = priv->mii_bus->phy_map[i];
 				priv->phy_flags = FE_PHY_FLAG_ATTACH;
@@ -516,6 +525,7 @@ static void fe_phy_disconnect(struct fe_priv *priv)
 		priv->phy->duplex[i] = 0;
 		priv->phy->tx_fc[i] = 0;
 		priv->phy->rx_fc[i] = 0;
+		clear_bit(i, &priv->phy->link_seen);
 
 		/* fe_phy_link_adjust() is shared by every attached PHY: it
 		 * takes phy->lock and walks all slots, dereferencing the
