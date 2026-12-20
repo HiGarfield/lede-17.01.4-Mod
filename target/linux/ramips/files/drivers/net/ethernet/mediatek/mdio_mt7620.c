@@ -123,6 +123,9 @@ static int __mt7620_mii_write(struct mt7620_gsw *gsw, u32 phy_addr,
 	if (mt7620_mii_check_addr(phy_addr, phy_register))
 		return -EINVAL;
 
+	if (gsw->mdio_abort && gsw->mdio_err)
+		return -ETIMEDOUT;
+
 	if (mt7620_mii_busy_wait(gsw))
 		return -ETIMEDOUT;
 
@@ -157,6 +160,9 @@ static int __mt7620_mii_read(struct mt7620_gsw *gsw, int phy_addr,
 {
 	if (mt7620_mii_check_addr(phy_addr, phy_reg))
 		return -EINVAL;
+
+	if (gsw->mdio_abort && gsw->mdio_err)
+		return -ETIMEDOUT;
 
 	if (mt7620_mii_busy_wait(gsw))
 		return -ETIMEDOUT;

@@ -163,6 +163,7 @@ static int mt7620_hw_init(struct mt7620_gsw *gsw, int mdio_mode)
 	 */
 	mutex_lock(&gsw->mdio_lock);
 	gsw->mdio_err = 0;
+	gsw->mdio_abort = true;
 	mutex_unlock(&gsw->mdio_lock);
 
 	/* CFG1 is shared with the other SoC drivers; a read-modify-write
@@ -299,6 +300,7 @@ static int mt7620_hw_init(struct mt7620_gsw *gsw, int mdio_mode)
 
 	mutex_lock(&gsw->mdio_lock);
 	err = gsw->mdio_err;
+	gsw->mdio_abort = false;
 	mutex_unlock(&gsw->mdio_lock);
 
 	return err;

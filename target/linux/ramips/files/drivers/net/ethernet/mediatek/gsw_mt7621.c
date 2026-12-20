@@ -344,6 +344,7 @@ static int mt7621_hw_init(struct mt7620_gsw *gsw, struct device_node *np)
 	 */
 	mutex_lock(&gsw->mdio_lock);
 	gsw->mdio_err = 0;
+	gsw->mdio_abort = true;
 	mutex_unlock(&gsw->mdio_lock);
 
 	/* wardware reset the switch */
@@ -530,6 +531,7 @@ static int mt7621_hw_init(struct mt7620_gsw *gsw, struct device_node *np)
 
 	mutex_lock(&gsw->mdio_lock);
 	err = gsw->mdio_err;
+	gsw->mdio_abort = false;
 	mutex_unlock(&gsw->mdio_lock);
 
 	return err;

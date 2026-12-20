@@ -132,6 +132,11 @@ struct mt7620_gsw {
 	 * up a half-initialised switch.
 	 */
 	int			mdio_err;
+	/* True while mt7620_hw_init()/mt7621_hw_init() is running: once
+	 * mdio_err is set, further calibration transactions fail fast
+	 * instead of each paying another full busy-wait timeout.
+	 */
+	bool			mdio_abort;
 	/* MT7621: MDIO is too slow for hardirq, link handling is
 	 * deferred to this work item
 	 */
