@@ -1570,6 +1570,7 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	}
 
 	xmit_dev = cm->xmit_dev;
+	dev_hold(xmit_dev);
 	skb->dev = xmit_dev;
 
 	/*
@@ -1632,6 +1633,7 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	 * Send the packet on its way.
 	 */
 	dev_queue_xmit(skb);
+	dev_put(xmit_dev);
 
 	return 1;
 }
@@ -2182,6 +2184,7 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	}
 
 	xmit_dev = cm->xmit_dev;
+	dev_hold(xmit_dev);
 	skb->dev = xmit_dev;
 
 	/*
@@ -2244,6 +2247,7 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	 * Send the packet on its way.
 	 */
 	dev_queue_xmit(skb);
+	dev_put(xmit_dev);
 
 	return 1;
 }
