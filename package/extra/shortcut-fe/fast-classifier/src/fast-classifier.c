@@ -1758,7 +1758,8 @@ static void fast_classifier_sync_rule(struct sfe_connection_sync *sis)
 				reply_pkts = atomic64_read(&SFE_ACCT_COUNTER(acct)[IP_CT_DIR_REPLY].packets);
 			}
 
-			if (reply_pkts != 0) {
+			if (reply_pkts != 0 ||
+			    test_bit(IPS_SEEN_REPLY_BIT, &ct->status)) {
 				unsigned int *timeouts;
 				struct nf_conntrack_l4proto *l4proto __maybe_unused;
 
