@@ -1218,6 +1218,8 @@ static int mt7530_set_port_link(struct switch_dev *sw_dev, int port,
 			     struct switch_port_link *link)
 {
 	struct mt7530_priv *priv = container_of(sw_dev, struct mt7530_priv, swdev);
+	u16 old_adv = 0, old_gctrl = 0, old_bmcr = 0;
+	bool ercap = false, have_snapshot = false;
 	int ret;
 
 	if (port < 0 || port >= MT7530_NUM_PORTS)
@@ -1231,7 +1233,6 @@ static int mt7530_set_port_link(struct switch_dev *sw_dev, int port,
 	/* Setup autoneg advertise here */
 	if (link->aneg) {
 		u16 bmsr, adv, gctrl;
-		bool ercap;
 
 		/* a failed read would leave bmsr holding garbage (or a
 		 * truncated negative errno) and ercap would steer the
@@ -1280,6 +1281,22 @@ static int mt7530_set_port_link(struct switch_dev *sw_dev, int port,
 			break;
 		}
 
+		/* Snapshot the current PHY advertisement/BMCR state so a
+		 * failed write or autoneg restart can roll back instead of
+		 * leaving a half-programmed link.
+		 */
+		if (sw_dev->ops->phy_read16(sw_dev, port, MII_ADVERTISE,
+					    &old_adv) ||
+		    sw_dev->ops->phy_read16(sw_dev, port, MII_BMCR,
+					    &old_bmcr) ||
+		    (ercap && sw_dev->ops->phy_read16(sw_dev, port,
+						      MII_CTRL1000,
+						      &old_gctrl))) {
+			mutex_unlock(&priv->reg_mutex);
+			return -EIO;
+		}
+		have_snapshot = true;
+
 		/* A failed MDIO write leaves the old advertisement in the
 		 * PHY; restarting autoneg with it would silently negotiate
 		 * the wrong speed or duplex.
@@ -1290,6 +1307,8 @@ static int mt7530_set_port_link(struct switch_dev *sw_dev, int port,
 		}
 		if (ercap &&
 		    sw_dev->ops->phy_write16(sw_dev, port, MII_CTRL1000, gctrl)) {
+			sw_dev->ops->phy_write16(sw_dev, port, MII_ADVERTISE,
+						 old_adv);
 			mutex_unlock(&priv->reg_mutex);
 			return -EIO;
 		}
@@ -1298,6 +1317,17 @@ static int mt7530_set_port_link(struct switch_dev *sw_dev, int port,
 	/* Let switch_generic_set_link handle not autoneg case */
 	ret = switch_generic_set_link(sw_dev, port, link);
 
+	if (ret && have_snapshot) {
+		/* Restore the snapshot taken above; the generic helper may
+		 * have written BMCR=0 before its second write failed.
+		 */
+		sw_dev->ops->phy_write16(sw_dev, port, MII_ADVERTISE,
+					 old_adv);
+		if (ercap)
+			sw_dev->ops->phy_write16(sw_dev, port,
+						 MII_CTRL1000, old_gctrl);
+		sw_dev->ops->phy_write16(sw_dev, port, MII_BMCR, old_bmcr);
+	}
 	mutex_unlock(&priv->reg_mutex);
 
 	return ret;
