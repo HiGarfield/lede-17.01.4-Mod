@@ -331,6 +331,8 @@ static int phy_init(struct fe_priv *priv, struct phy_device *phy)
 	 */
 	phy->supported &= FE_PHY_SUPPORTED_MASK;
 	phy->advertising = phy->supported | ADVERTISED_Autoneg;
+	if (priv->soc->has_carrier)
+		phy->no_auto_carrier_off = 1;
 	mutex_unlock(&phy->lock);
 
 	/* Ignoring this result reported a successfully attached PHY whose
