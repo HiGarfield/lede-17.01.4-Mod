@@ -50,6 +50,12 @@ static int fe_mdio_reset(struct mii_bus *bus)
 	return 0;
 }
 
+/* The gigabit speed mask must not drop the PHY driver's Pause/Asym_Pause
+ * capabilities, otherwise flow control is never advertised or resolved.
+ */
+#define FE_PHY_SUPPORTED_MASK \
+	(PHY_GBIT_FEATURES | SUPPORTED_Pause | SUPPORTED_Asym_Pause)
+
 static void fe_phy_link_adjust(struct net_device *dev)
 {
 	struct fe_priv *priv = netdev_priv(dev);
@@ -237,7 +243,7 @@ int fe_connect_phy_node(struct fe_priv *priv, struct device_node *phy_node,
 	}
 
 	mutex_lock(&phydev->lock);
-	phydev->supported &= PHY_GBIT_FEATURES;
+	phydev->supported &= FE_PHY_SUPPORTED_MASK;
 	phydev->advertising = phydev->supported;
 	phydev->no_auto_carrier_off = 1;
 	mutex_unlock(&phydev->lock);
@@ -302,7 +308,7 @@ static int phy_init(struct fe_priv *priv, struct phy_device *phy)
 	 * The 10/100-only RT3050/RT5350 have no mdio ops, so phy_init()
 	 * is never reached there.
 	 */
-	phy->supported &= PHY_GBIT_FEATURES;
+	phy->supported &= FE_PHY_SUPPORTED_MASK;
 	phy->advertising = phy->supported | ADVERTISED_Autoneg;
 	mutex_unlock(&phy->lock);
 
