@@ -506,8 +506,13 @@ mt7530_vtcr(struct mt7530_priv *priv, u32 cmd, u32 val)
 		u32 vtcr;
 
 		ret = mt7530_read_reg(priv, REG_ESW_VLAN_VTCR, &vtcr);
-		if (ret)
+		if (ret) {
+			/* Abort the still-busy command so later applies are
+			 * not permanently blocked on a wedged VTCR.
+			 */
+			mt7530_w32(priv, REG_ESW_VLAN_VTCR, 0);
 			return ret;
+		}
 		if ((vtcr & BIT(31)) == 0)
 			break;
 
@@ -515,6 +520,7 @@ mt7530_vtcr(struct mt7530_priv *priv, u32 cmd, u32 val)
 	}
 	if (i == 20) {
 		printk("mt7530: vtcr timeout\n");
+		mt7530_w32(priv, REG_ESW_VLAN_VTCR, 0);
 		return -ETIMEDOUT;
 	}
 
