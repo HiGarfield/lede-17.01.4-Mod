@@ -131,6 +131,8 @@ static int mt7621_gsw_config(struct fe_priv *priv)
 
 out_reader:
 	fe_gsw_reader_exit();
+	if (!ret)
+		mt7621_gsw_enable_irq(priv);
 	return ret;
 }
 

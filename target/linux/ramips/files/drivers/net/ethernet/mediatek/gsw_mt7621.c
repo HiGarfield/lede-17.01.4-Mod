@@ -672,22 +672,13 @@ int mtk_gsw_init(struct fe_priv *priv)
 		goto err_late;
 	}
 
-	if (gsw->irq) {
-		int irqerr;
-
-		/* only now unmask the switch interrupt sources, when the
-		 * handler is actually registered
-		 */
-		irqerr = mt7621_gsw_set_imr(gsw, priv, 0x1f);
-		if (irqerr) {
-			/* The three-step MDIO write failed, so no
-			 * link-change event would ever reach the handler.
-			 */
-			err = irqerr;
-			goto err_late;
-		}
-		enable_irq(gsw->irq);
-	}
+	/* Leave the switch IRQ masked and disabled until the MDIO bus is
+	 * published and the MT7530 switch is configured. Enabling it here
+	 * lets gsw_irq_work_mt7621() run with priv->mii_bus == NULL, so it
+	 * bypasses bus->mdio_lock and can interleave with MT7530 indirect
+	 * page-select/data sequences. mt7621_gsw_config() calls
+	 * mt7621_gsw_enable_irq() once the mdio bus and switch are ready.
+	 */
 	goto out_unlock;
 
 err_late:
@@ -732,6 +723,31 @@ out_unlock:
 	return err;
 }
 EXPORT_SYMBOL_GPL(mtk_gsw_init);
+
+void mt7621_gsw_enable_irq(struct fe_priv *priv)
+{
+	struct mt7620_gsw *gsw;
+	int err;
+
+	mutex_lock(&gsw_teardown_lock);
+	gsw = (struct mt7620_gsw *)priv->soc->swpriv;
+	if (!gsw || !gsw->irq ||
+	    test_bit(GSW_IRQ_TORNDOWN, &gsw->irq_state)) {
+		mutex_unlock(&gsw_teardown_lock);
+		return;
+	}
+
+	err = mt7621_gsw_set_imr(gsw, priv, 0x1f);
+	if (err)
+		err = mt7621_gsw_set_imr(gsw, priv, 0x1f);
+	if (err)
+		dev_err(gsw->dev, "failed to unmask switch interrupts: %d\n",
+			err);
+	else
+		enable_irq(gsw->irq);
+	mutex_unlock(&gsw_teardown_lock);
+}
+EXPORT_SYMBOL_GPL(mt7621_gsw_enable_irq);
 
 /* Both the FE teardown and this driver's remove() may be the first to
  * release the interrupt, so make this helper idempotent. The hardirq
