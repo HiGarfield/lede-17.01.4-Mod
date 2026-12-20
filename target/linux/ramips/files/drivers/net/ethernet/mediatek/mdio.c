@@ -255,6 +255,10 @@ int fe_connect_phy_node(struct fe_priv *priv, struct device_node *phy_node,
 	spin_lock_irqsave(&priv->phy->lock, flags);
 	priv->phy->phy[port] = phydev;
 	priv->link[port] = 0;
+	priv->phy->speed[port] = 0;
+	priv->phy->duplex[port] = 0;
+	priv->phy->tx_fc[port] = 0;
+	priv->phy->rx_fc[port] = 0;
 	spin_unlock_irqrestore(&priv->phy->lock, flags);
 
 	return 0;
@@ -389,6 +393,11 @@ static int fe_phy_connect(struct fe_priv *priv)
 			 */
 			spin_lock_irqsave(&priv->phy->lock, flags);
 			set_bit(i, &priv->phy->phy_attached);
+			priv->link[i] = 0;
+			priv->phy->speed[i] = 0;
+			priv->phy->duplex[i] = 0;
+			priv->phy->tx_fc[i] = 0;
+			priv->phy->rx_fc[i] = 0;
 			if (!priv->phy_dev) {
 				priv->phy_dev = priv->mii_bus->phy_map[i];
 				priv->phy_flags = FE_PHY_FLAG_ATTACH;
@@ -461,13 +470,23 @@ static void fe_phy_disconnect(struct fe_priv *priv)
 		 * defensively so a stale attachment is detached and
 		 * phy_attached is never left set for a re-probe.
 		 */
+		spin_lock_irqsave(&priv->phy->lock, flags);
 		if (priv->phy->phy_fixed[i]) {
-			spin_lock_irqsave(&priv->phy->lock, flags);
 			priv->link[i] = 0;
 			if (priv->soc->mdio_adjust_link)
 				priv->soc->mdio_adjust_link(priv, i);
-			spin_unlock_irqrestore(&priv->phy->lock, flags);
 		}
+
+		/* Clear every cached link/negotiation field for this slot,
+		 * not only fixed-link state: the module-wide phy_ralink
+		 * singleton is reused across probe/ndo_init cycles and stale
+		 * values can suppress the first adjust_link() notification.
+		 */
+		priv->link[i] = 0;
+		priv->phy->speed[i] = 0;
+		priv->phy->duplex[i] = 0;
+		priv->phy->tx_fc[i] = 0;
+		priv->phy->rx_fc[i] = 0;
 
 		/* fe_phy_link_adjust() is shared by every attached PHY: it
 		 * takes phy->lock and walks all slots, dereferencing the
@@ -480,7 +499,6 @@ static void fe_phy_disconnect(struct fe_priv *priv)
 		 * place until after phy_disconnect() lets that work see a
 		 * detached, possibly freed phy_device.
 		 */
-		spin_lock_irqsave(&priv->phy->lock, flags);
 		port_phy = priv->phy->phy[i];
 		priv->phy->phy[i] = NULL;
 		bus_phy = NULL;
