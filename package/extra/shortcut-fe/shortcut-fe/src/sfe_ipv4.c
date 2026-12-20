@@ -2258,6 +2258,20 @@ static int sfe_ipv4_recv_icmp(struct sfe_ipv4 *si, struct sk_buff *skb, struct n
 	icmp_trans_h = ((u32 *)icmp_iph) + icmp_ihl_words;
 
 	/*
+	 * A non-initial fragment does not carry the transport header, so do not
+	 * use payload bytes as ports and flush an unrelated connection.
+	 */
+	if (unlikely(ntohs(icmp_iph->frag_off) & IP_OFFSET)) {
+		spin_lock_bh(&si->lock);
+		si->exception_events[SFE_IPV4_EXCEPTION_EVENT_NON_INITIAL_FRAGMENT]++;
+		si->packets_not_forwarded++;
+		spin_unlock_bh(&si->lock);
+
+		DEBUG_TRACE("embedded non-initial fragment\n");
+		return 0;
+	}
+
+	/*
 	 * Handle the embedded transport layer header.
 	 */
 	switch (icmp_iph->protocol) {
