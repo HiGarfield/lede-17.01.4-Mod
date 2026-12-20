@@ -65,6 +65,9 @@ static void fe_phy_link_adjust(struct net_device *dev)
 	spin_lock_irqsave(&priv->phy->lock, flags);
 	for (i = 0; i < ARRAY_SIZE(priv->phy->phy); i++) {
 		struct phy_device *phydev = priv->phy->phy[i];
+		u16 lcl_adv, rmt_adv;
+		u8 fc;
+		int tx_fc, rx_fc;
 		int status_change = 0;
 
 		/* PHYs found by the bus scan are attached straight from
@@ -91,6 +94,22 @@ static void fe_phy_link_adjust(struct net_device *dev)
 		if (phydev->link != priv->link[i])
 			status_change = 1;
 
+		if (phydev->link && phydev->duplex == DUPLEX_FULL) {
+			lcl_adv = ethtool_adv_to_mii_adv_t(phydev->advertising);
+			rmt_adv = (phydev->pause ? ADVERTISE_PAUSE_CAP : 0) |
+				  (phydev->asym_pause ?
+				   ADVERTISE_PAUSE_ASYM : 0);
+			fc = mii_resolve_flowctrl_fdx(lcl_adv, rmt_adv);
+			tx_fc = !!(fc & FLOW_CTRL_TX);
+			rx_fc = !!(fc & FLOW_CTRL_RX);
+		} else {
+			tx_fc = 0;
+			rx_fc = 0;
+		}
+		if (priv->phy->tx_fc[i] != tx_fc ||
+		    priv->phy->rx_fc[i] != rx_fc)
+			status_change = 1;
+
 		/* A PHY can report an unknown speed (phy_init() explicitly
 		 * starts with speed 0, and a link-down PHY may do the same).
 		 * The switch only caches the negotiated values: keeping the
@@ -106,6 +125,8 @@ static void fe_phy_link_adjust(struct net_device *dev)
 			priv->phy->speed[i] = phydev->speed;
 			break;
 		}
+		priv->phy->tx_fc[i] = tx_fc;
+		priv->phy->rx_fc[i] = rx_fc;
 
 		priv->link[i] = phydev->link;
 		if (status_change && priv->soc->mdio_adjust_link)
