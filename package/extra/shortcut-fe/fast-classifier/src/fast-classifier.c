@@ -348,7 +348,9 @@ static bool fast_classifier_find_dev_and_mac_addr(struct sk_buff *skb, sfe_ip_ad
 {
 	struct neighbour *neigh;
 	struct rtable *rt;
+#ifdef SFE_SUPPORT_IPV6
 	struct rt6_info *rt6 = NULL;
+#endif
 	struct dst_entry *dst;
 	struct net_device *mac_dev;
 
@@ -389,6 +391,10 @@ static bool fast_classifier_find_dev_and_mac_addr(struct sk_buff *skb, sfe_ip_ad
 		}
 
 		dst = (struct dst_entry *)rt6;
+	}
+#else
+	else {
+		goto ret_fail;
 	}
 #endif
 
@@ -1391,6 +1397,7 @@ fast_classifier_ipv4_post_routing_hook(hooknum, ops, skb, in_unused, out, okfn)
 	return fast_classifier_post_routing(skb, true);
 }
 
+#ifdef SFE_SUPPORT_IPV6
 /*
  * fast_classifier_ipv6_post_routing_hook()
  *	Called for packets about to leave the box - either locally generated or forwarded from another interface
@@ -1399,6 +1406,7 @@ fast_classifier_ipv6_post_routing_hook(hooknum, ops, skb, in_unused, out, okfn)
 {
 	return fast_classifier_post_routing(skb, false);
 }
+#endif
 
 /*
  * fast_classifier_update_mark()
@@ -1607,7 +1615,9 @@ static struct nf_ct_event_notifier fast_classifier_conntrack_notifier = {
  */
 static struct nf_hook_ops fast_classifier_ops_post_routing[] __read_mostly = {
 	SFE_IPV4_NF_POST_ROUTING_HOOK(__fast_classifier_ipv4_post_routing_hook),
+#ifdef SFE_SUPPORT_IPV6
 	SFE_IPV6_NF_POST_ROUTING_HOOK(__fast_classifier_ipv6_post_routing_hook),
+#endif
 };
 
 /*
