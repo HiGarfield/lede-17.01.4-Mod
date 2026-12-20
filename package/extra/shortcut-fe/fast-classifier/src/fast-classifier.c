@@ -2061,9 +2061,7 @@ static int __init fast_classifier_init(void)
 {
 	struct fast_classifier *sc = &__sc;
 	int result = -1;
-#ifdef CONFIG_SFE_ECM
 	int (*fast_recv)(struct sk_buff *skb);
-#endif
 
 	printk(KERN_ALERT "fast-classifier: starting up\n");
 	DEBUG_INFO("SFE FC init\n");
@@ -2071,6 +2069,16 @@ static int __init fast_classifier_init(void)
 	spin_lock_init(&sc->lock);
 
 	hash_init(fc_conn_ht);
+
+#ifndef CONFIG_SFE_ECM
+	rcu_read_lock();
+	fast_recv = rcu_dereference(athrs_fast_nat_recv);
+	rcu_read_unlock();
+	if (fast_recv) {
+		DEBUG_ERROR("receive hook already registered\n");
+		return -EBUSY;
+	}
+#endif
 
 	/*
 	 * Create sys/fast_classifier
@@ -2207,8 +2215,6 @@ static int __init fast_classifier_init(void)
 	if (!fast_recv) {
 		BUG_ON(athrs_fast_nat_recv);
 	}
-#else
-	BUG_ON(athrs_fast_nat_recv);
 #endif
 	rcu_assign_pointer(athrs_fast_nat_recv, fast_classifier_recv);
 
