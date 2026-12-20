@@ -2181,11 +2181,14 @@ static int sfe_ipv4_recv_icmp(struct sfe_ipv4 *si, struct sk_buff *skb, struct n
 	}
 
 	/*
-	 * We only handle "destination unreachable" and "time exceeded" messages.
+	 * We only handle "destination unreachable", "source quench",
+	 * "time exceeded" and "parameter problem" messages.
 	 */
 	icmph = (struct icmphdr *)(skb->data + ihl);
 	if ((icmph->type != ICMP_DEST_UNREACH)
-	    && (icmph->type != ICMP_TIME_EXCEEDED)) {
+	    && (icmph->type != ICMP_SOURCE_QUENCH)
+	    && (icmph->type != ICMP_TIME_EXCEEDED)
+	    && (icmph->type != ICMP_PARAMETERPROB)) {
 		spin_lock_bh(&si->lock);
 		si->exception_events[SFE_IPV4_EXCEPTION_EVENT_ICMP_UNHANDLED_TYPE]++;
 		si->packets_not_forwarded++;

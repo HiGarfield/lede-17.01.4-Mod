@@ -2296,13 +2296,14 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
 	len -= ihl;
 
 	/*
-	 * We only handle "destination unreachable", "packet too big" and
-	 * "time exceeded" messages.
+	 * We only handle "destination unreachable", "packet too big",
+	 * "time exceeded" and "parameter problem" messages.
 	 */
 	icmph = (struct icmp6hdr *)(skb->data + ihl);
 	if ((icmph->icmp6_type != ICMPV6_DEST_UNREACH)
 	    && (icmph->icmp6_type != ICMPV6_PKT_TOOBIG)
-	    && (icmph->icmp6_type != ICMPV6_TIME_EXCEED)) {
+	    && (icmph->icmp6_type != ICMPV6_TIME_EXCEED)
+	    && (icmph->icmp6_type != ICMPV6_PARAMPROB)) {
 		spin_lock_bh(&si->lock);
 		si->exception_events[SFE_IPV6_EXCEPTION_EVENT_ICMP_UNHANDLED_TYPE]++;
 		si->packets_not_forwarded++;
