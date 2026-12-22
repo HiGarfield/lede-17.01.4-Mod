@@ -412,7 +412,7 @@
 					var tr = ls.rows[0].parentNode.insertRow(-1);
 						tr.className = 'cbi-section-table-row cbi-rowstyle-' + ((i % 2) + 1);
 
-					tr.insertCell(-1).innerHTML = info.leases[i].hostname ? info.leases[i].hostname : '?';
+					tr.insertCell(-1).innerHTML = String.format('%h', info.leases[i].hostname ? info.leases[i].hostname : '?');
 					tr.insertCell(-1).innerHTML = info.leases[i].ipaddr;
 					tr.insertCell(-1).innerHTML = info.leases[i].macaddr;
 					tr.insertCell(-1).innerHTML = timestr;
@@ -461,7 +461,7 @@
 								: '%h'.format(host.name || host.ipv4 || host.ipv6)).nobr()
 						);
 					else
-						tr.insertCell(-1).innerHTML = info.leases6[i].hostname ? info.leases6[i].hostname : '?';
+						tr.insertCell(-1).innerHTML = String.format('%h', info.leases6[i].hostname ? info.leases6[i].hostname : '?');
 
 					tr.insertCell(-1).innerHTML = info.leases6[i].ip6addr;
 					tr.insertCell(-1).innerHTML = info.leases6[i].duid;
