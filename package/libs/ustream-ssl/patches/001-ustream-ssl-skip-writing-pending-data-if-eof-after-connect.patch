@@ -1,0 +1,20 @@
+--- a/ustream-ssl.c
++++ b/ustream-ssl.c
+@@ -40,6 +40,17 @@ static void ustream_ssl_check_conn(struc
+ 		return;
+ 
+ 	if (__ustream_ssl_connect(us) == U_SSL_OK) {
++
++		/* __ustream_ssl_connect() will also return U_SSL_OK when certificate
++		 * verification failed. Applications may register a custom
++		 * .notify_verify_error callback which sets the .eof field of the
++		 * underlying ustream in order to terminate the connection. Check
++		 * that flag before marking the connection established or flushing
++		 * pending request data to the peer.
++		 */
++		if (us->stream.eof)
++			return;
++
+ 		us->connected = true;
+ 		if (us->notify_connected)
+ 			us->notify_connected(us);
