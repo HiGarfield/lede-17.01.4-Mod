@@ -146,7 +146,7 @@
 <header>
 	<div class="container">
 		<span class="showSide"></span>
-		<a class="brand" href="#"><%=boardinfo.hostname or "?"%></a>
+		<a class="brand" href="#"><%=striptags(boardinfo.hostname or "?")%></a>
 		<div class="pull-right">
 		<% if #categories > 1 then %>
 		<ul class="breadcrumb pull-right" id="modemenu">
