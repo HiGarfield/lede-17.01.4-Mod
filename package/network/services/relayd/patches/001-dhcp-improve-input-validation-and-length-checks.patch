@@ -1,0 +1,30 @@
+--- a/dhcp.c
++++ b/dhcp.c
+@@ -88,11 +88,14 @@ parse_dhcp_options(struct relayd_host *h
+ 	struct dhcp_option *opt = (void *)dhcp->option_data;
+ 	static const uint8_t dest[4] = { 0, 0, 0, 0 };
+ 
+-	while((uint8_t *) opt < end) {
+-		if ((uint8_t *) opt + opt->len > end)
++	while((uint8_t *) opt  + sizeof(*opt) < end) {
++		if ((uint8_t *) opt + opt->len > end ||
++		    (uint8_t *) opt + sizeof(*opt) > end )
+ 			break;
+ 
+ 		opt = (void *) &opt->data[opt->len];
++		if ((uint8_t *) opt + sizeof(*opt) > end )
++			break;
+ 		switch(opt->code) {
+ 		case DHCP_OPTION_ROUTER:
+ 			DPRINTF(2, "Found a DHCP router option, len=%d\n", opt->len);
+@@ -136,6 +139,10 @@ bool relayd_handle_dhcp_packet(struct re
+ 	udp = (void *) ((char *) &pkt->iph + (pkt->iph.ihl << 2));
+ 	dhcp = (void *) (udp + 1);
+ 
++	if ((uint8_t *)udp  + sizeof(*udp)  > (uint8_t *)data + len ||
++	    (uint8_t *)dhcp + sizeof(*dhcp) > (uint8_t *)data + len)
++		return false;
++
+ 	udplen = ntohs(udp->len);
+ 	if (udplen > len - ((char *) udp - (char *) data))
+ 		return false;
