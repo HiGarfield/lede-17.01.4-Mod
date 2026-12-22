@@ -4,8 +4,13 @@
 local DISP = require "luci.dispatcher"
 local HTTP = require "luci.http"
 local SYS  = require "luci.sys"
+local UTIL = require "luci.util"
 local CTRL = require "luci.controller.ddns"	-- this application's controller
 local DDNS = require "luci.tools.ddns"		-- ddns multiused functions
+
+local function shellquote(value)
+	return "'" .. UTIL.shellsqescape(tostring(value or "")) .. "'"
+end
 
 local show_hints = not (DDNS.env_info("has_ipv6")		-- IPv6 support
 				   and  DDNS.env_info("has_ssl")		-- HTTPS support
@@ -115,7 +120,7 @@ dom.template = "ddns/overview_doubleline"
 function dom.set_one(self, section)
 	local lookup = self.map:get(section, "lookup_host") or ""
 	if lookup ~= "" then
-		return lookup
+		return UTIL.pcdata(lookup)
 	else
 		return [[<em>]] .. translate("config error") .. [[</em>]]
 	end
@@ -123,7 +128,7 @@ end
 function dom.set_two(self, section)
 	local lookup_host = self.map:get(section, "lookup_host") or ""
 	if lookup_host == "" then return "" end
-	local dnsserver = self.map:get(section, "dnsserver") or ""
+	local dnsserver = self.map:get(section, "dns_server") or ""
 	local use_ipv6 = tonumber(self.map:get(section, "use_ipv6") or 0)
 	local force_ipversion = tonumber(self.map:get(section, "force_ipversion") or 0)
 	local force_dnstcp = tonumber(self.map:get(section, "force_dnstcp") or 0)
@@ -133,12 +138,12 @@ function dom.set_two(self, section)
 	if (force_ipversion == 1) then command = command .. [[f]] end
 	if (force_dnstcp == 1) then command = command .. [[t]] end
 	if (is_glue == 1) then command = command .. [[g]] end
-	command = command .. [[l ]] .. lookup_host
-	if (#dnsserver > 0) then command = command .. [[ -d ]] .. dnsserver end
+	command = command .. [[l ]] .. shellquote(lookup_host)
+	if (#dnsserver > 0) then command = command .. [[ -d ]] .. shellquote(dnsserver) end
 	command = command .. [[ -- get_registered_ip]]
 	local ip = SYS.exec(command)
 	if ip == "" then ip = translate("no data") end
-	return ip
+	return UTIL.pcdata(ip)
 end
 
 -- enabled
@@ -169,7 +174,8 @@ function upd.set_one(self, section)	-- fill Last Update
 		--            os.epoch  - sys.uptime + lastupdate(uptime)
 		local epoch = os.time() - uptime + lasttime
 		-- use linux date to convert epoch
-		return DDNS.epoch2date(epoch)
+		local date = UTIL.pcdata(DDNS.epoch2date(epoch))
+		return date:gsub("\n", "<br />")
 	end
 end
 function upd.set_two(self, section)	-- fill Next Update
@@ -178,9 +184,9 @@ function upd.set_two(self, section)	-- fill Next Update
 	local datenext	= translate("unknown error")	-- formatted date of next update
 
 	-- get force seconds
-	local force_interval = tonumber(self.map:get(section, "force_interval") or 72)
+	local force_interval = tonumber(self.map:get(section, "force_interval") or 72) or 0
 	local force_unit = self.map:get(section, "force_unit") or "hours"
-	local force_seconds = DDNS.calc_seconds(force_interval, force_unit)
+	local force_seconds = DDNS.calc_seconds(force_interval, force_unit) or 0
 
 	-- get last update and get/validate PID
 	local uptime   = SYS.uptime()
@@ -194,7 +200,7 @@ function upd.set_two(self, section)	-- fill Next Update
 	if lasttime > 0 then
 		local epoch = os.time() - uptime + lasttime + force_seconds
 		-- use linux date to convert epoch
-		datelast = DDNS.epoch2date(epoch)
+		datenext = DDNS.epoch2date(epoch)
 	end
 
 	-- process running but update needs to happen
@@ -214,7 +220,7 @@ function upd.set_two(self, section)	-- fill Next Update
 		datenext = translate("Stopped")
 	end
 
-	return datenext
+	return UTIL.pcdata(datenext):gsub("\n", "<br />")
 end
 
 -- start/stop button

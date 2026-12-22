@@ -1,6 +1,13 @@
 
 <!-- ++ BEGIN ++ Dynamic DNS ++ system_status.htm ++ -->
 <script type="text/javascript">//<![CDATA[
+	function _esc_html(v) {
+		return String(v === undefined || v === null ? "" : v)
+			.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+			.replace(/'/g, "&#39;");
+	}
+
 	// helper to move status data to the relevant
 	// screen objects
 	// called by XHR.poll and XHR.get
@@ -36,7 +43,7 @@
 			tr.className = 'cbi-section-table-row cbi-rowstyle-' + (((j + i) % 2) + 1) ;
 
 			// configuration
-			tr.insertCell(-1).innerHTML = '<strong>' + data[j].section + '</strong>' ;
+			tr.insertCell(-1).innerHTML = '<strong>' + _esc_html(data[j].section) + '</strong>' ;
 
 			// pid
 			// data[j].pid ignored here
@@ -65,7 +72,7 @@
 					tr.insertCell(-1).innerHTML = '<em><%:Verify%></em>';
 					break;
 				default:
-					tr.insertCell(-1).innerHTML = data[j].datenext ;
+					tr.insertCell(-1).innerHTML = _esc_html(data[j].datenext).replace(/\n/g, '<br />') ;
 					break;
 			}
 
@@ -73,7 +80,7 @@
 			if (data[j].lookup == "_nolookup_")
 				tr.insertCell(-1).innerHTML = '<em><%:config error%></em>';
 			else
-				tr.insertCell(-1).innerHTML = data[j].lookup;
+				tr.insertCell(-1).innerHTML = _esc_html(data[j].lookup);
 
 			// registered IP
 			switch (data[j].reg_ip) {
@@ -87,7 +94,7 @@
 					tr.insertCell(-1).innerHTML = '<em><%:IPv6 not supported%></em>';
 					break;
 				default:
-					tr.insertCell(-1).innerHTML = data[j].reg_ip;
+					tr.insertCell(-1).innerHTML = _esc_html(data[j].reg_ip);
 					break;
 			}
 
@@ -95,7 +102,7 @@
 			if (data[j].iface == "_nonet_")
 				tr.insertCell(-1).innerHTML = '<em><%:Config error%></em>';
 			else
-				tr.insertCell(-1).innerHTML = data[j].iface;
+				tr.insertCell(-1).innerHTML = _esc_html(data[j].iface);
 		}
 
 		if (tbl.rows.length == 1 || (data[0].enabled == 0 && tbl.rows.length == 2) ) {

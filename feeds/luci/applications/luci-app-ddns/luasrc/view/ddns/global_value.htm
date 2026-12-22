@@ -2,6 +2,12 @@
 <!-- ++ BEGIN ++ Dynamic DNS ++ global_value.htm ++ -->
 <%+cbi/valueheader%>
 <script type="text/javascript">//<![CDATA[
+	function _esc_html(v) {
+		return String(v === undefined || v === null ? "" : v)
+			.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+			.replace(/'/g, "&#39;");
+	}
 	// event handler on changed date
 	function onkeyup_date(value) {
 		var obj = document.getElementById("cbid.ddns.global.ddns_dateformat.help");
@@ -9,8 +15,10 @@
 
 		if ( value == "" || value.length == 0 ) { value = "%F %R"; }
 		var now = new Date();
-		var txt = now.toLocaleFormat(value);
+		var txt = "";
+		try { txt = now.toLocaleFormat(value); } catch(e) { txt = ""; }
 		// handle newline(%n) and tab(%t) needs to be converted to HTML
+		txt = _esc_html(txt);
 		txt = txt.replace(new RegExp('\r?\n','g'), '<br />');
 		txt = txt.replace(new RegExp('\t','g'), '&nbsp;&nbsp;&nbsp;&nbsp;');
 		obj.innerHTML = "<%:Current setting%>: <strong>" + txt + "<\/strong>";
@@ -27,7 +35,7 @@
 <div class="cbi-value-description">
 	<span class="cbi-value-helpicon"><img src="<%=resource%>/cbi/help.gif" alt="<%:help%>" /><%=self.description%></span>
 	<br />
-	<span id="<%=cbid%>.help" class="cbi-value-helpicon"><%:Current setting%>: <strong><%=self.date_string%></strong></span>
+	<span id="<%=cbid%>.help" class="cbi-value-helpicon"><%:Current setting%>: <strong><%-=pcdata(self.date_string)-%></strong></span>
 </div>	<!-- div class="cbi-value-description" -->
 </div>	<!-- div class="cbi-value-field" -->
 </div>	<!-- div class="cbi-value cbi-value-last" -->

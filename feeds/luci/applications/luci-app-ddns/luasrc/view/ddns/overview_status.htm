@@ -9,6 +9,13 @@
 		return x[2];
 	}
 
+	function _esc_html(v) {
+		return String(v === undefined || v === null ? "" : v)
+			.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+			.replace(/'/g, "&#39;");
+	}
+
 	// helper to move status data to the relevant
 	// screen objects
 	// called by XHR.poll and onclick_startstop
@@ -45,7 +52,7 @@
 					lup.innerHTML = '<em><%:Never%></em>' ;
 					break;
 				default:
-					lup.innerHTML = data[i].datelast;
+					lup.innerHTML = _esc_html(data[i].datelast).replace(/\n/g, '<br />');
 					break;
 			}
 
@@ -72,7 +79,7 @@
 					}
 					break;
 				default:
-					nup.innerHTML = data[i].datenext;
+					nup.innerHTML = _esc_html(data[i].datenext).replace(/\n/g, '<br />');
 					break;
 			}
 
@@ -86,7 +93,7 @@
 			else if (data[i].reg_ip == "_nodata_")
 				rip.innerHTML = '<em><%:No data%></em>';
 			else
-				rip.innerHTML = data[i].reg_ip;
+				rip.innerHTML = _esc_html(data[i].reg_ip);
 
 			// monitored interfacce
 			// data[i].iface ignored here

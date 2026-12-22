@@ -66,6 +66,15 @@ function df.cfgvalue(self, section)
 	self.date_string = DDNS.epoch2date(epoch, value)
 	return value
 end
+function df.validate(self, value)
+	if not value or #value == 0 or #value > 64 then
+		return nil, self.title .. ": " .. translate("invalid value")
+	end
+	if value:find("%c") then
+		return nil, self.title .. ": " .. translate("invalid value")
+	end
+	return value
+end
 function df.parse(self, section, novld)
 	DDNS.value_parse(self, section, novld)
 end
@@ -75,7 +84,13 @@ local rd	= ns:option(Value, "ddns_rundir")
 rd.title	= translate("Status directory")
 rd.description	= translate("Directory contains PID and other status information for each running section")
 rd.default	= "/var/run/ddns"
--- no need to validate. if empty default is used everything else created by dns-scripts
+function rd.validate(self, value)
+	if not value or #value == 0 then return "" end
+	if #value > 255 or not value:match("^/[%w%._%-/]+$") or value:find("%.%.") then
+		return nil, self.title .. ": " .. translate("invalid path")
+	end
+	return value
+end
 function rd.parse(self, section, novld)
 	DDNS.value_parse(self, section, novld)
 end
@@ -85,7 +100,13 @@ local ld	= ns:option(Value, "ddns_logdir")
 ld.title	= translate("Log directory")
 ld.description	= translate("Directory contains Log files for each running section")
 ld.default	= "/var/log/ddns"
--- no need to validate. if empty default is used everything else created by dns-scripts
+function ld.validate(self, value)
+	if not value or #value == 0 then return "" end
+	if #value > 255 or not value:match("^/[%w%._%-/]+$") or value:find("%.%.") then
+		return nil, self.title .. ": " .. translate("invalid path")
+	end
+	return value
+end
 function ld.parse(self, section, novld)
 	DDNS.value_parse(self, section, novld)
 end

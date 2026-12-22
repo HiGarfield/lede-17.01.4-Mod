@@ -19,6 +19,19 @@ local DDNS = require "luci.tools.ddns"		-- ddns multiused functions
 
 luci_helper = "/usr/lib/ddns/dynamic_dns_lucihelper.sh"
 
+local function shellquote(value)
+	return "'" .. UTIL.shellsqescape(tostring(value or "")) .. "'"
+end
+
+local function valid_section(section)
+	return type(section) == "string"
+		and #section > 0 and #section <= 64
+		and section:match("^[%w_%-%.]+$") ~= nil
+		and not section:match("%.%.")
+		and not section:match("^%.")
+		and not section:match("^%-")
+end
+
 local srv_name    = "ddns-scripts"
 local srv_ver_min = "2.7.6"			-- minimum version of service required
 local app_name    = "luci-app-ddns"
@@ -201,8 +214,8 @@ local function _get_status()
 		if (force_ipversion == 1) then command = command .. [[f]] end
 		if (force_dnstcp == 1) then command = command .. [[t]] end
 		if (is_glue == 1) then command = command .. [[g]] end
-		command = command .. [[l ]] .. lookup_host
-		if (#dnsserver > 0) then command = command .. [[ -d ]] .. dnsserver end
+		command = command .. [[l ]] .. shellquote(lookup_host)
+		if (#dnsserver > 0) then command = command .. [[ -d ]] .. shellquote(dnsserver) end
 		command = command .. [[ -- get_registered_ip]]
 		local reg_ip = SYS.exec(command)
 		if reg_ip == "" then
@@ -228,6 +241,11 @@ end
 
 -- called by XHR.get from detail_logview.htm
 function logread(section)
+	if not valid_section(section) then
+		HTTP.prepare_content("text/plain")
+		HTTP.write("_nodata_")
+		return
+	end
 	-- read application settings
 	local uci	= UCI.cursor()
 	local ldir	= uci:get("ddns", "global", "ddns_logdir") or "/var/log/ddns"
@@ -238,11 +256,17 @@ function logread(section)
 		ldata="_nodata_"
 	end
 	uci:unload("ddns")
+	HTTP.prepare_content("text/plain")
 	HTTP.write(ldata)
 end
 
 -- called by XHR.get from overview_status.htm
 function startstop(section, enabled)
+	if not valid_section(section) then
+		HTTP.prepare_content("application/json")
+		HTTP.write_json({})
+		return
+	end
 	local uci  = UCI.cursor()
 	local pid  = DDNS.get_pid(section)
 	local data = {}		-- Array to transfer data to javascript
@@ -299,7 +323,7 @@ function startstop(section, enabled)
 	uci:unload("ddns")
 
 	-- start ddns-updater for section
-	local command = luci_helper .. [[ -S ]] .. section .. [[ -- start]]
+	local command = shellquote(luci_helper) .. " -S " .. shellquote(section) .. " -- start"
 	os.execute(command)
 	NX.nanosleep(3)	-- 3 seconds "show time"
 

@@ -21,7 +21,7 @@ function env_info(type)
 		end
 		
 		local function has_curlssl() 
-			return (SYS.call( [[$(which curl) -V 2>&1 | grep "Protocols:" | grep -qF "https"]] ) ~= 0)
+			return (SYS.call( [[$(which curl) -V 2>&1 | grep "Protocols:" | grep -qF "https"]] ) == 0)
 		end
 		
 		local function has_fetch()
@@ -158,25 +158,37 @@ function epoch2date(epoch, format)
 		format    = uci:get("ddns", "global", "ddns_dateformat") or "%F %R"
 		uci:unload("ddns")
 	end
-	format = format:gsub("%%n", "<br />")	-- replace newline
+	format = format:gsub("%%n", "\n")	-- replace newline
 	format = format:gsub("%%t", "    ")	-- replace tab
-	return os.date(format, epoch)
+	local ok, result = pcall(os.date, format, epoch)
+	return ok and result or ""
+end
+
+function valid_section(section)
+	return type(section) == "string"
+		and #section > 0 and #section <= 64
+		and section:match("^[%w_%-%.]+$") ~= nil
+		and not section:match("%.%.")
+		and not section:match("^%.")
+		and not section:match("^%-")
 end
 
 -- read lastupdate from [section].update file
 function get_lastupd(section)
+	if not valid_section(section) then return 0 end
 	local uci   = UCI.cursor()
 	local rdir  = uci:get("ddns", "global", "ddns_rundir") or "/var/run/ddns"
-	local etime = tonumber(NXFS.readfile("%s/%s.update" % { rdir, section } ) or 0 )
+	local etime = tonumber(NXFS.readfile("%s/%s.update" % { rdir, section } ) or 0 ) or 0
 	uci:unload("ddns")
 	return etime
 end
 
 -- read PID from run file and verify if still running
 function get_pid(section)
+	if not valid_section(section) then return 0 end
 	local uci  = UCI.cursor()
 	local rdir = uci:get("ddns", "global", "ddns_rundir") or "/var/run/ddns"
-	local pid  = tonumber(NXFS.readfile("%s/%s.pid" % { rdir, section } ) or 0 )
+	local pid  = tonumber(NXFS.readfile("%s/%s.pid" % { rdir, section } ) or 0 ) or 0
 	if pid > 0 and not NX.kill(pid, 0) then
 		pid = 0
 	end

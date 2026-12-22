@@ -21,6 +21,11 @@ end
 
 -- takeover arguments -- #######################################################
 local section = arg[1]
+if type(section) ~= "string" or #section == 0 or #section > 64
+	or not section:match("^[%w_%-%.]+$")
+	or section:match("%.%.") or section:match("^%.") or section:match("^%-") then
+	error("invalid ddns section")
+end
 
 -- html constants -- ###########################################################
 local font_red	= "<font color='red'>"
@@ -158,6 +163,7 @@ local function _option_used(option, urlscript)
 			urlscript = "/usr/lib/ddns/" .. urlscript
 		end
 		-- problem with script exit here
+		if urlscript:find("%.%.") then return -1 end
 		if not NXFS.access(urlscript) then return -1 end
 
 		local f = io.input(urlscript)
@@ -374,7 +380,7 @@ end
 function svc6.cfgvalue(self, section)
 	local v =  DDNS.read_value(self, section, "service_name")
 	if v and (#v > 0) then
-		for s, u in UTIL.kspairs(services4) do
+		for s, u in UTIL.kspairs(services6) do
 			if v == s then return v end
 		end
 	end
@@ -432,8 +438,11 @@ function uurl.validate(self, value)
 		return nil, err_tab_basic(self) .. translate("either url or script could be set")
 	end
 
+	if value:find("%c") then
+		return nil, err_tab_basic(self) .. translate("invalid URL")
+	end
 	local url = DDNS.parse_url(value)
-	if not url.scheme == "http" then
+	if not (url.scheme == "http" or url.scheme == "https") then
 		return nil, err_tab_basic(self) .. translate("must start with 'http://'")
 	elseif not url.query then
 		return nil, err_tab_basic(self) .. "<QUERY> " .. translate("missing / required")
@@ -468,7 +477,11 @@ function ush.validate(self, value)
 		end
 	elseif (#fuurl > 0) then
 		return nil, err_tab_basic(self) .. translate("either url or script could be set")
-	elseif not NXFS.access(value) then
+	elseif value:find("%c") or not value:match("^/") then
+		return nil, err_tab_basic(self) .. translate("File not found")
+	end
+	local stat = NXFS.stat(value)
+	if not stat or stat.type ~= "reg" or not NXFS.access(value) then
 		return nil, err_tab_basic(self) .. translate("File not found")
 	end
 	return value
@@ -994,7 +1007,11 @@ function ips.validate(self, value)
 	if (fusev6 ~= "1" and src4:formvalue(section) ~= "script")
 	or (fusev6 == "1" and src6:formvalue(section) ~= "script") then
 		return ""
-	elseif not value or not (#value > 0) or not NXFS.access(split[1], "x") then
+	elseif not value or not (#value > 0) or value:find("%c") then
+		return nil, err_tab_adv(self) ..
+			translate("not found or not executable - Sample: '/path/to/script.sh'")
+	elseif not split or not split[1] or not split[1]:match("^/")
+		or not NXFS.access(split[1], "x") then
 		return nil, err_tab_adv(self) ..
 			translate("not found or not executable - Sample: '/path/to/script.sh'")
 	else
@@ -1175,7 +1192,7 @@ if has_dnsserver or ( ( m:get(section, "dns_server") or "" ) ~= "" ) then
 			return ""	-- ignore on empty
 		elseif not has_dnsserver then
 			return nil, err_tab_adv(self) .. translate("Specifying a DNS-Server is not supported")
-		elseif not DTYP.host(value) then
+		elseif not DTYP.host(value) or value:match("%s") or value:match("^%-") then
 			return nil, err_tab_adv(self) .. translate("use hostname, FQDN, IPv4- or IPv6-Address")
 		else
 			local ipv6  = usev6:formvalue(section) or "0"
@@ -1253,6 +1270,8 @@ if has_proxy or ( ( m:get(section, "proxy") or "" ) ~= "" ) then
 		-- if .datatype is set, then it is checked before calling this function
 		if not value or (#value == 0) then
 			return ""	-- ignore on empty
+		elseif value:find("[%c%s]") or value:match("^%-") then
+			return nil, err_tab_adv(self) .. translate("PROXY-Server not supported")
 		elseif has_proxy then
 			local ipv6  = usev6:formvalue(section) or "0"
 			local force = fipv:formvalue(section) or "0"
