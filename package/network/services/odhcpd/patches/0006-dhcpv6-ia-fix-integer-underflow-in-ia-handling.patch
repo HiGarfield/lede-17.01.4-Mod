@@ -1,0 +1,21 @@
+--- a/src/dhcpv6-ia.c
++++ b/src/dhcpv6-ia.c
+@@ -1224,6 +1224,8 @@ proceed:
+ 					handshake_len += sizeof(auth);
+ 				}
+ 
++				if (handshake_len > buflen)
++					handshake_len = buflen;
+ 
+ 				buf += handshake_len;
+ 				buflen -= handshake_len;
+@@ -1306,6 +1308,9 @@ proceed:
+ 			}
+ 		}
+ 
++		if (ia_response_len > buflen)
++			ia_response_len = buflen;
++
+ 		buf += ia_response_len;
+ 		buflen -= ia_response_len;
+ 		response_len += ia_response_len;
