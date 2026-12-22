@@ -1,0 +1,16 @@
+--- a/src/tls13.c
++++ b/src/tls13.c
+@@ -3241,8 +3241,13 @@ static void RefineSuites(WOLFSSL* ssl, S
+         for (j = 0; j < peerSuites->suiteSz; j += 2) {
+             if (ssl->suites->suites[i+0] == peerSuites->suites[j+0] &&
+                 ssl->suites->suites[i+1] == peerSuites->suites[j+1]) {
++                if (suiteSz + 2 > WOLFSSL_MAX_SUITE_SZ)
++                    break;
+                 suites[suiteSz++] = peerSuites->suites[j+0];
+                 suites[suiteSz++] = peerSuites->suites[j+1];
++                /* Only add each server cipher suite once, even if the peer
++                 * advertised duplicate entries for it. */
++                break;
+             }
+         }
+     }
