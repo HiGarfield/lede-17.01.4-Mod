@@ -1,0 +1,23 @@
+--- a/src/dhcpv6-ia.c
++++ b/src/dhcpv6-ia.c
+@@ -584,6 +584,9 @@ static size_t build_ia(uint8_t *buf, siz
+ 			.val = htons(status),
+ 		};
+ 
++		if (buflen < ia_len + sizeof(o_status))
++			return 0;
++
+ 		memcpy(buf + ia_len, &o_status, sizeof(o_status));
+ 		ia_len += sizeof(o_status);
+ 
+@@ -1198,7 +1201,9 @@ proceed:
+ 				status = DHCPV6_STATUS_NOTONLINK;
+ 				assigned = false;
+ 			} else if (accept_reconf && assigned && !first_key_valid &&
+-					hdr->msg_type != DHCPV6_MSG_REBIND) {
++					hdr->msg_type != DHCPV6_MSG_REBIND &&
++					buflen >= 4 + (hdr->msg_type == DHCPV6_MSG_REQUEST ?
++						sizeof(struct dhcpv6_auth_reconfigure) : 0)) {
+ 				size_t handshake_len = 4;
+ 				buf[0] = 0;
+ 				buf[1] = DHCPV6_OPT_RECONF_ACCEPT;
