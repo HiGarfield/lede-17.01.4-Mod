@@ -1,0 +1,93 @@
+--- a/ubusd_acl.c
++++ b/ubusd_acl.c
+@@ -236,6 +236,9 @@ ubusd_acl_alloc_obj(struct ubusd_acl_fil
+ 	char *k;
+ 	bool partial = false;
+ 
++	if (!len)
++		return NULL;
++
+ 	if (obj[len - 1] == '*') {
+ 		partial = true;
+ 		len--;
+@@ -266,6 +269,8 @@ ubusd_acl_add_access(struct ubusd_acl_fi
+ 		return;
+ 
+ 	o = ubusd_acl_alloc_obj(file, blobmsg_name(obj));
++	if (!o)
++		return;
+ 
+ 	o->methods = tb[ACL_ACCESS_METHODS];
+ 	o->tags = tb[ACL_ACCESS_TAGS];
+@@ -280,6 +285,9 @@ ubusd_acl_add_subscribe(struct ubusd_acl
+ {
+ 	struct ubusd_acl_obj *o = ubusd_acl_alloc_obj(file, obj);
+ 
++	if (!o)
++		return;
++
+ 	o->subscribe = true;
+ }
+ 
+@@ -288,6 +296,9 @@ ubusd_acl_add_publish(struct ubusd_acl_f
+ {
+ 	struct ubusd_acl_obj *o = ubusd_acl_alloc_obj(file, obj);
+ 
++	if (!o)
++		return;
++
+ 	o->publish = true;
+ }
+ 
+@@ -295,6 +306,9 @@ static void ubusd_acl_add_listen(struct
+ {
+ 	struct ubusd_acl_obj *o = ubusd_acl_alloc_obj(file, obj);
+ 
++	if (!o)
++		return;
++
+ 	o->listen = true;
+ }
+ 
+@@ -302,6 +316,9 @@ static void ubusd_acl_add_send(struct ub
+ {
+ 	struct ubusd_acl_obj *o = ubusd_acl_alloc_obj(file, obj);
+ 
++	if (!o)
++		return;
++
+ 	o->send = true;
+ }
+ 
+--- a/ubusd_event.c
++++ b/ubusd_event.c
+@@ -81,13 +81,16 @@ static int ubusd_alloc_event_pattern(str
+ 	pattern = blobmsg_data(attr[EVREG_PATTERN]);
+ 
+ 	len = strlen(pattern);
++	if (len <= 0)
++		return UBUS_STATUS_PERMISSION_DENIED;
++
+ 	if (pattern[len - 1] == '*') {
+ 		partial = true;
+ 		pattern[len - 1] = 0;
+ 		len--;
+ 	}
+ 
+-	if (pattern[0] && ubusd_acl_check(cl, pattern, NULL, UBUS_ACL_LISTEN))
++	if (ubusd_acl_check(cl, pattern, NULL, UBUS_ACL_LISTEN))
+ 		return UBUS_STATUS_PERMISSION_DENIED;
+ 
+ 	ev = calloc(1, sizeof(*ev) + len + 1);
+--- a/ubusd_proto.c
++++ b/ubusd_proto.c
+@@ -201,6 +201,9 @@ static int ubusd_handle_lookup(struct ub
+ 
+ 	objpath = blob_data(attr[UBUS_ATTR_OBJPATH]);
+ 	len = strlen(objpath);
++	if (!len)
++		return UBUS_STATUS_INVALID_ARGUMENT;
++
+ 	if (objpath[len - 1] != '*') {
+ 		obj = avl_find_element(&path, objpath, obj, path);
+ 		if (!obj)
