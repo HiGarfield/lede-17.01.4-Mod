@@ -112,22 +112,46 @@ function app_title_main()
 end
 
 function service_version()
-	
-	local srv_ver_cmd = luci_helper .. " -V | awk {'print $2'} "
+	local srv_ver_cmd = luci_helper .. " -V | awk {'print $2'}"
 	local ver
-	
-	if IPKG then
-		ver = IPKG.info(srv_name)[srv_name].Version
-	else
-		ver = UTIL.exec(srv_ver_cmd)
+
+	-- opkg info may be empty on the first request after boot (or while the
+	-- package database is busy), so never index the result without checking
+	-- that opkg returned a usable entry for our package.
+	if IPKG and IPKG.info then
+		local ok, info = pcall(IPKG.info, srv_name)
+		if ok and type(info) == "table" then
+			local pkg = info[srv_name]
+			if type(pkg) == "table" then
+				ver = pkg.Version
+			end
+		end
 	end
-	
-	if ver and #ver > 0 then return ver or nil end
-	
+
+	if type(ver) ~= "string" or #ver == 0 then
+		local ok, out = pcall(UTIL.exec, srv_ver_cmd)
+		if ok then
+			ver = out
+		end
+	end
+
+	if type(ver) == "string" then
+		ver = ver:gsub("^%s+", "")
+		ver = ver:gsub("%s+$", "")
+		if #ver > 0 then
+			return ver
+		end
+	end
+	return nil
 end
 
 function service_ok()
-	return	IPKG.compare_versions((service_version() or "0"), ">=", srv_ver_min)
+	local ver = service_version()
+	if not ver or not IPKG or not IPKG.compare_versions then
+		return false
+	end
+	local ok, res = pcall(IPKG.compare_versions, ver, ">=", srv_ver_min)
+	return ok and res and true or false
 end
 
 -- internal function to read all sections status and return data array
