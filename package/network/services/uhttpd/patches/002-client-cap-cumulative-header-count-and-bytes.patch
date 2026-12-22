@@ -1,0 +1,71 @@
+--- a/client.c
++++ b/client.c
+@@ -312,7 +312,7 @@ static void client_header_complete(struc
+ 	uh_handle_request(cl);
+ }
+ 
+-static void client_parse_header(struct client *cl, char *data)
++static void client_parse_header(struct client *cl, char *data, size_t line_len)
+ {
+ 	struct http_request *r = &cl->request;
+ 	char *err;
+@@ -326,6 +326,18 @@ static void client_parse_header(struct c
+ 		return;
+ 	}
+ 
++	/* Cap header count and cumulative header bytes so a connection
++	 * cannot pin an unbounded amount of memory in cl->hdr; line_len
++	 * includes the CRLF stripped from the line by the caller.
++	 */
++	r->header_count++;
++	r->header_bytes += line_len;
++	if (r->header_count > UH_LIMIT_HEADER_COUNT ||
++	    r->header_bytes > UH_LIMIT_HEADER_BYTES) {
++		uh_header_error(cl, 431, "Request Header Fields Too Large");
++		return;
++	}
++
+ 	val = uh_split_header(data);
+ 	if (!val) {
+ 		cl->state = CLIENT_STATE_DONE;
+@@ -479,15 +491,15 @@ static bool client_data_cb(struct client
+ static bool client_header_cb(struct client *cl, char *buf, int len)
+ {
+ 	char *newline;
+-	int line_len;
++	size_t line_len;
+ 
+ 	newline = strstr(buf, "\r\n");
+ 	if (!newline)
+ 		return false;
+ 
+-	*newline = 0;
+-	client_parse_header(cl, buf);
+ 	line_len = newline + 2 - buf;
++	*newline = 0;
++	client_parse_header(cl, buf, line_len);
+ 	ustream_consume(cl->us, line_len);
+ 	if (cl->state == CLIENT_STATE_DATA)
+ 		return client_data_cb(cl, newline + 2, len - line_len);
+--- a/uhttpd.h
++++ b/uhttpd.h
+@@ -41,6 +41,10 @@
+ 
+ #define UH_LIMIT_CLIENTS	64
+ 
++/* per-request cumulative header limits */
++#define UH_LIMIT_HEADER_COUNT	100
++#define UH_LIMIT_HEADER_BYTES	16384
++
+ #define __enum_header(_name, _val) HDR_##_name,
+ #define __blobmsg_header(_name, _val) [HDR_##_name] = { .name = #_val, .type = BLOBMSG_TYPE_STRING },
+ 
+@@ -132,6 +136,8 @@ struct http_request {
+ 	bool disable_chunked;
+ 	uint8_t transfer_chunked;
+ 	const struct auth_realm *realm;
++	size_t header_count;
++	size_t header_bytes;
+ };
+ 
+ enum client_state {
