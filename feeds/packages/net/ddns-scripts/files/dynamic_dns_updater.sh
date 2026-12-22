@@ -13,7 +13,7 @@
 # variables in big chars beginning with "__" are local defined inside functions only
 # set -vx  	#script debugger
 
-. $(dirname $0)/dynamic_dns_functions.sh	# global vars are also defined here
+. "$(dirname "$0")/dynamic_dns_functions.sh"	# global vars are also defined here
 
 usage() {
 	cat << EOF
@@ -23,7 +23,7 @@ Usage:
 
 Commands:
 start                Start SECTION or NETWORK or all
-stop                 Stop NETWORK or all
+stop                 Stop SECTION or NETWORK or all
 
 Parameters:
  -n NETWORK          Start/Stop sections in background monitoring NETWORK, force VERBOSE=0
@@ -45,7 +45,7 @@ EOF
 }
 
 usage_err() {
-	printf %s\\n "$MYPROG: $@" >&2
+	printf '%s%s\n' "$MYPROG: " "$*" >&2
 	usage >&2
 	exit 1
 }
@@ -56,17 +56,32 @@ while getopts ":hv:n:S:V" OPT; do
 		v)	VERBOSE=$OPTARG;;
 		n)	NETWORK=$OPTARG;;
 		S)	SECTION_ID=$OPTARG;;
-		V)	printf %s\\n "ddns-scripts $VERSION"; exit 0;;
+		V)	printf '%s\n' "ddns-scripts $VERSION"; exit 0;;
 		:)	usage_err "option -$OPTARG missing argument";;
 		\?)	usage_err "invalid option -$OPTARG";;
 		*)	usage_err "unhandled option -$OPT $OPTARG";;
 	esac
 done
-shift $((OPTIND - 1 ))	# OPTIND is 1 based
+shift $((OPTIND - 1))	# OPTIND is 1 based
 
-[ -n "$NETWORK" -a -n "$SECTION_ID" ] && usage_err "use either option '-N' or '-S' not both"
+[ -n "$NETWORK" -a -n "$SECTION_ID" ] && usage_err "use either option '-n' or '-S' not both"
 [ $# -eq 0 ] && usage_err "missing command"
 [ $# -gt 1 ] && usage_err "to much commands"
+case "$VERBOSE" in
+	0|1|2|3) ;;
+	*) usage_err "invalid verbose level '$VERBOSE'" ;;
+esac
+if [ -n "$NETWORK" ] && ! check_charset "$NETWORK" "$NET_CHARSET"; then
+	usage_err "invalid network name '$NETWORK'"
+fi
+if [ -n "$SECTION_ID" ]; then
+	if ! check_charset "$SECTION_ID" "$SECTION_CHARSET"; then
+		usage_err "invalid section name '$SECTION_ID'"
+	fi
+	case "$SECTION_ID" in
+		-*|.*|*..*) usage_err "invalid section name '$SECTION_ID'" ;;
+	esac
+fi
 
 case "$1" in
 	start)
@@ -80,42 +95,59 @@ case "$1" in
 		fi
 		;;
 	stop)
-		if [ -n "$INTERFACE" ]; then
+		if [ -n "$NETWORK" ]; then
 			stop_daemon_for_all_ddns_sections "$NETWORK"
 			exit 0
-		else
-			stop_daemon_for_all_ddns_sections
-			exit 0
 		fi
-		exit 1
+		if [ -n "$SECTION_ID" ]; then
+			stop_section_processes "$SECTION_ID"
+			exit $?
+		fi
+		stop_daemon_for_all_ddns_sections
+		exit 0
 		;;
 	reload)
-		killall -1 dynamic_dns_updater.sh 2>/dev/null
-		exit $?
+		# send SIGHUP only to known DDNS updater processes
+		load_all_service_sections __SECTIONS
+		for __SECTIONID in $__SECTIONS; do
+			__PIDFILE="$ddns_rundir/$__SECTIONID.pid"
+			[ -f "$__PIDFILE" ] || continue
+			__PID=$(cat "$__PIDFILE" 2>/dev/null)
+			case "$__PID" in
+				''|*[!0-9]*) continue ;;
+			esac
+			case "$(tr '\0' ' ' < "/proc/$__PID/cmdline" 2>/dev/null)" in
+				*dynamic_dns_updater.sh*) [ "$__PID" -gt 0 ] && kill -1 "$__PID" 2>/dev/null ;;
+			esac
+		done
+		exit 0
 		;;
 	*)	usage_err "unknown command - $1";;
 esac
+
+# protect runtime and log files against other local users
+umask 077
 
 # set file names
 PIDFILE="$ddns_rundir/$SECTION_ID.pid"	# Process ID file
 UPDFILE="$ddns_rundir/$SECTION_ID.update"	# last update successful send (system uptime)
 DATFILE="$ddns_rundir/$SECTION_ID.dat"	# save stdout data of WGet and other extern programs called
-ERRFILE="$ddns_rundir/$SECTION_ID.err"	# save stderr output of WGet and other extern programs called
+ERRFILE="$ddns_rundir/$SECTION_ID.err"	# save stderr output of WGet and other external programs called
 IPFILE="$ddns_rundir/$SECTION_ID.ip"	#
 LOGFILE="$ddns_logdir/$SECTION_ID.log"	# log file
 
 # VERBOSE > 1 delete logfile if exist to create an empty one
 # only with this data of this run for easier diagnostic
 # new one created by write_log function
-[ $VERBOSE -gt 1 -a -f $LOGFILE ] && rm -f $LOGFILE
+[ "$VERBOSE" -gt 1 -a -f "$LOGFILE" ] && rm -f "$LOGFILE"
 
 # TRAP handler
 trap "trap_handler 0 \$?" 0	# handle script exit with exit status
-trap "trap_handler 1"  1	# SIGHUP	Hangup / reload config
-trap "trap_handler 2"  2	# SIGINT	Terminal interrupt
-trap "trap_handler 3"  3	# SIGQUIT	Terminal quit
+trap 'trap_handler 1'  1	# SIGHUP	Hangup / reload config
+trap 'trap_handler 2'  2	# SIGINT	Terminal interrupt
+trap 'trap_handler 3'  3	# SIGQUIT	Terminal quit
 # trap "trap_handler 9"  9	# SIGKILL	no chance to trap
-trap "trap_handler 15" 15	# SIGTERM	Termination
+trap 'trap_handler 15' 15	# SIGTERM	Termination
 
 ################################################################################
 # Leave this comment here, to clearly document variable names that are expected/possible
@@ -189,38 +221,145 @@ ERR_LAST=$?	# save return code - equal 0 if SECTION_ID found
 [ -z "$force_dnstcp" ]	  && force_dnstcp=0	# default UDP
 [ -z "$ip_source" ]	  && ip_source="network"
 [ -z "$is_glue" ]	  && is_glue=0		# default the ddns record is not a glue record
-[ "$ip_source" = "network" -a -z "$ip_network" -a $use_ipv6 -eq 0 ] && ip_network="wan"  # IPv4: default wan
-[ "$ip_source" = "network" -a -z "$ip_network" -a $use_ipv6 -eq 1 ] && ip_network="wan6" # IPv6: default wan6
-[ "$ip_source" = "web" -a -z "$ip_url" -a $use_ipv6 -eq 0 ] && ip_url="http://checkip.dyndns.com"
-[ "$ip_source" = "web" -a -z "$ip_url" -a $use_ipv6 -eq 1 ] && ip_url="http://checkipv6.dyndns.com"
+[ -z "$upd_privateip" ]   && upd_privateip=0
+
+# normalize booleans and numeric settings before use in arithmetic tests
+for __VAR in enabled use_https use_logfile use_ipv6 force_ipversion \
+	force_dnstcp is_glue upd_privateip; do
+	eval "__VAL=\${$__VAR}"
+	case "$__VAL" in
+		0|1) ;;
+		*)	eval "$__VAR=0" ;;
+	esac
+done
+unset __VAR __VAL
+if [ "$ERR_LAST" -eq 0 ]; then
+	if ! is_uint "$retry_count"; then
+		write_log 14 "Invalid retry_count '$retry_count'"
+	fi
+	case "$use_syslog" in
+		0|1|2|3|4) ;;
+		*) write_log 14 "Invalid use_syslog '$use_syslog'" ;;
+	esac
+	# reject control characters in credentials and URL parameters
+	for __VAR in username password param_enc; do
+		eval "__VAL=\${$__VAR}"
+		case "$__VAL" in
+			*[[:cntrl:]]*) write_log 14 "Invalid control character in '$__VAR'" ;;
+		esac
+	done
+	unset __VAR __VAL
+fi
+
+# validate configuration strings used in shell commands and URLs
+if [ "$ERR_LAST" -eq 0 ]; then
+	[ -n "$lookup_host" ] && sanitize_variable lookup_host "$DNS_CHARSET" ""
+	if [ -n "$lookup_host" ]; then
+		if ! check_charset "$lookup_host" "$DNS_CHARSET"; then
+			write_log 14 "Invalid 'lookup_host' '$lookup_host'"
+		fi
+		case "$lookup_host" in
+			-*) write_log 14 "Invalid 'lookup_host' '$lookup_host'" ;;
+		esac
+	fi
+	[ -n "$domain" ] && sanitize_variable domain "$DNS_CHARSET_DOMAIN" ""
+	if [ -n "$domain" ]; then
+		if ! check_charset "$domain" "$DNS_CHARSET_DOMAIN"; then
+			write_log 14 "Invalid 'domain' '$domain'"
+		fi
+		case "$domain" in
+			-*) write_log 14 "Invalid 'domain' '$domain'" ;;
+		esac
+	fi
+	[ -n "$dns_server" ] && sanitize_variable dns_server "$DNS_CHARSET" ""
+	if [ -n "$dns_server" ]; then
+		if ! check_charset "$dns_server" "$DNS_CHARSET"; then
+			write_log 14 "Invalid 'dns_server' '$dns_server'"
+		fi
+		case "$dns_server" in
+			-*) write_log 14 "Invalid 'dns_server' '$dns_server'" ;;
+		esac
+	fi
+	[ -n "$param_opt" ] && sanitize_variable param_opt "" "$SHELL_ESCAPE"
+	if [ -n "$param_opt" ] && shell_unsafe "$param_opt"; then
+		write_log 14 "Invalid characters in 'param_opt'"
+	fi
+	if [ -n "$ip_network" ]; then
+		if ! check_charset "$ip_network" "$NET_CHARSET"; then
+			write_log 14 "Invalid 'ip_network' '$ip_network'"
+		fi
+		case "$ip_network" in -*) write_log 14 "Invalid 'ip_network' '$ip_network'" ;; esac
+	fi
+	if [ -n "$ip_interface" ]; then
+		if ! check_charset "$ip_interface" "$NET_CHARSET"; then
+			write_log 14 "Invalid 'ip_interface' '$ip_interface'"
+		fi
+		case "$ip_interface" in -*) write_log 14 "Invalid 'ip_interface' '$ip_interface'" ;; esac
+	fi
+	if [ -n "$bind_network" ]; then
+		if ! check_charset "$bind_network" "$NET_CHARSET"; then
+			write_log 14 "Invalid 'bind_network' '$bind_network'"
+		fi
+		case "$bind_network" in -*) write_log 14 "Invalid 'bind_network' '$bind_network'" ;; esac
+	fi
+	if [ -n "$proxy" ] && case "$proxy" in *[[:cntrl:][:space:]]*) true ;; *) false ;; esac; then
+		write_log 14 "Invalid 'proxy' '$proxy'"
+	fi
+	case "$ip_source" in
+		network|web|script|interface) ;;
+		*) write_log 14 "Invalid 'ip_source' '$ip_source'" ;;
+	esac
+	case "$ip_url" in
+		''|http://*|https://*) ;;
+		*) write_log 14 "Invalid 'ip_url' scheme in '$ip_url'" ;;
+	esac
+	case "$ip_script" in
+		*[[:cntrl:]]*) write_log 14 "Invalid control character in 'ip_script'" ;;
+	esac
+	case "$update_script" in
+		''|/*) ;;
+		*) write_log 14 "Custom update_script must be an absolute path" ;;
+	esac
+	case "$update_url" in
+		''|http://*|https://*) ;;
+		*) write_log 14 "Invalid 'update_url' scheme in '$update_url'" ;;
+	esac
+fi
+
+[ "$ip_source" = "network" -a -z "$ip_network" -a "$use_ipv6" -eq 0 ] && ip_network="wan"  # IPv4: default wan
+[ "$ip_source" = "network" -a -z "$ip_network" -a "$use_ipv6" -eq 1 ] && ip_network="wan6" # IPv6: default wan6
+[ "$ip_source" = "web" -a -z "$ip_url" -a "$use_ipv6" -eq 0 ] && ip_url="http://checkip.dyndns.com"
+[ "$ip_source" = "web" -a -z "$ip_url" -a "$use_ipv6" -eq 1 ] && ip_url="http://checkipv6.dyndns.com"
 [ "$ip_source" = "interface" -a -z "$ip_interface" ] && ip_interface="eth1"
 
 # SECTION_ID does not exists
-[ $ERR_LAST -ne 0 ] && {
-	[ $VERBOSE -le 1 ] && VERBOSE=2		# force console out and logfile output
-	[ -f $LOGFILE ] && rm -f $LOGFILE	# clear logfile before first entry
+[ "$ERR_LAST" -ne 0 ] && {
+	[ "$VERBOSE" -le 1 ] && VERBOSE=2		# force console out and logfile output
+	[ -f "$LOGFILE" ] && rm -f "$LOGFILE"	# clear logfile before first entry
 	write_log  7 "************ ************** ************** **************"
-	write_log  5 "PID '$$' started at $(eval $DATE_PROG)"
+	write_log  5 "PID '$$' started at $(date_prog)"
 	write_log  7 "ddns version  : $VERSION"
-	write_log  7 "uci configuration:\n$(uci -q show ddns | grep '=service' | sort)"
+	__UCI_CFG=$(uci -q show ddns | grep '=service' | sed "s/\(.*\.password=\).*/\1'***'/" | sort)
+	write_log  7 "uci configuration:\n$__UCI_CFG"
 	write_log 14 "Service section '$SECTION_ID' not defined"
 }
 
 write_log 7 "************ ************** ************** **************"
-write_log 5 "PID '$$' started at $(eval $DATE_PROG)"
+write_log 5 "PID '$$' started at $(date_prog)"
 write_log 7 "ddns version  : $VERSION"
-write_log 7 "uci configuration:\n$(uci -q show ddns.$SECTION_ID | sort)"
+__UCI_CFG=$(uci -q show "ddns.$SECTION_ID" | sed "s/\(.*\.password=\).*/\1'***'/" | sort)
+write_log 7 "uci configuration:\n$__UCI_CFG"
+unset __UCI_CFG
 # write_log 7 "ddns version  : $(opkg list-installed ddns-scripts | cut -d ' ' -f 3)"
-case $VERBOSE in
+case "$VERBOSE" in
 	0) write_log  7 "verbose mode  : 0 - run normal, NO console output";;
 	1) write_log  7 "verbose mode  : 1 - run normal, console mode";;
 	2) write_log  7 "verbose mode  : 2 - run once, NO retry on error";;
 	3) write_log  7 "verbose mode  : 3 - run once, NO retry on error, NOT sending update";;
-	*) write_log 14 "error detecting VERBOSE '$VERBOSE'";;
 esac
 
 # check enabled state otherwise we don't need to continue
-[ $enabled -eq 0 ] && write_log 14 "Service section disabled!"
+[ "$enabled" -eq 0 ] && write_log 14 "Service section disabled!"
 
 # determine what update url we're using if a service_name is supplied
 # otherwise update_url is set inside configuration (custom update url)
@@ -228,30 +367,70 @@ esac
 [ -n "$service_name" ] && get_service_data update_url update_script UPD_ANSWER
 [ -z "$update_url" -a -z "$update_script" ] && write_log 14 "No update_url found/defined or no update_script found/defined!"
 [ -n "$update_script" -a ! -f "$update_script" ] && write_log 14 "Custom update_script not found!"
+case "$update_url" in
+	''|http://*|https://*) ;;
+	*) write_log 14 "Invalid 'update_url' scheme in '$update_url'" ;;
+esac
 
 # temporary needed to convert existing uci settings
 [ -z "$lookup_host" ] && {
-	uci -q set ddns.$SECTION_ID.lookup_host="$domain"
+	[ -n "$domain" ] || write_log 14 "Service section not configured correctly! Missing 'lookup_host'"
+	uci -q set "ddns.$SECTION_ID.lookup_host=$domain"
 	uci -q commit ddns
 	lookup_host="$domain"
 }
-# later versions only check if configured correctly
 
 # without lookup host and possibly other required options we can do nothing for you
 [ -z "$lookup_host" ] && write_log 14 "Service section not configured correctly! Missing 'lookup_host'"
 
+# verify validity of variables after temporary fallback
+[ -n "$lookup_host" ] && {
+	if ! check_charset "$lookup_host" "$DNS_CHARSET"; then
+		write_log 14 "Invalid 'lookup_host' '$lookup_host'"
+	fi
+	case "$lookup_host" in
+		-*) write_log 14 "Invalid 'lookup_host' '$lookup_host'" ;;
+	esac
+}
+[ -n "$domain" ] && {
+	if ! check_charset "$domain" "$DNS_CHARSET_DOMAIN"; then
+		write_log 14 "Invalid 'domain' '$domain'"
+	fi
+	case "$domain" in
+		-*) write_log 14 "Invalid 'domain' '$domain'" ;;
+	esac
+}
+[ -n "$dns_server" ] && {
+	if ! check_charset "$dns_server" "$DNS_CHARSET"; then
+		write_log 14 "Invalid 'dns_server' '$dns_server'"
+	fi
+	case "$dns_server" in
+		-*) write_log 14 "Invalid 'dns_server' '$dns_server'" ;;
+	esac
+}
+
 [ -n "$update_url" ] && {
 	# only check if update_url is given, update_scripts have to check themselves
-	[ -z "$domain" ] && $(echo "$update_url" | grep "\[DOMAIN\]" >/dev/null 2>&1) && \
-		write_log 14 "Service section not configured correctly! Missing 'domain'"
-	[ -z "$username" ] && $(echo "$update_url" | grep "\[USERNAME\]" >/dev/null 2>&1) && \
-		write_log 14 "Service section not configured correctly! Missing 'username'"
-	[ -z "$password" ] && $(echo "$update_url" | grep "\[PASSWORD\]" >/dev/null 2>&1) && \
-		write_log 14 "Service section not configured correctly! Missing 'password'"
-	[ -z "$param_enc" ] && $(echo "$update_url" | grep "\[PARAMENC\]" >/dev/null 2>&1) && \
-		write_log 14 "Service section not configured correctly! Missing 'param_enc'"
-	[ -z "$param_opt" ] && $(echo "$update_url" | grep "\[PARAMOPT\]" >/dev/null 2>&1) && \
-		write_log 14 "Service section not configured correctly! Missing 'param_opt'"
+	case "$update_url" in
+		*"[DOMAIN]"*)
+			[ -z "$domain" ] && write_log 14 "Service section not configured correctly! Missing 'domain'" ;;
+	esac
+	case "$update_url" in
+		*"[USERNAME]"*)
+			[ -z "$username" ] && write_log 14 "Service section not configured correctly! Missing 'username'" ;;
+	esac
+	case "$update_url" in
+		*"[PASSWORD]"*)
+			[ -z "$password" ] && write_log 14 "Service section not configured correctly! Missing 'password'" ;;
+	esac
+	case "$update_url" in
+		*"[PARAMENC]"*)
+			[ -z "$param_enc" ] && write_log 14 "Service section not configured correctly! Missing 'param_enc'" ;;
+	esac
+	case "$update_url" in
+		*"[PARAMOPT]"*)
+			[ -z "$param_opt" ] && write_log 14 "Service section not configured correctly! Missing 'param_opt'" ;;
+	esac
 }
 
 # url encode username (might be email or something like this)
@@ -263,17 +442,22 @@ esac
 
 # verify ip_source 'script' if script is configured and executable
 if [ "$ip_source" = "script" ]; then
+	set -f
+	# shellcheck disable=SC2086
 	set -- $ip_script	#handling script with parameters, we need a trick
+	set +f
 	[ -z "$1" ] && write_log 14 "No script defined to detect local IP!"
+	case "$1" in /*) ;; *) write_log 14 "Script to detect local IP must be an absolute path!" ;; esac
 	[ -x "$1" ] || write_log 14 "Script to detect local IP not executable!"
 fi
 
 # compute update interval in seconds
-get_seconds CHECK_SECONDS ${check_interval:-10} ${check_unit:-"minutes"} # default 10 min
-get_seconds FORCE_SECONDS ${force_interval:-72} ${force_unit:-"hours"}	 # default 3 days
-get_seconds RETRY_SECONDS ${retry_interval:-60} ${retry_unit:-"seconds"} # default 60 sec
-[ $CHECK_SECONDS -lt 300 ] && CHECK_SECONDS=300		# minimum 5 minutes
-[ $FORCE_SECONDS -gt 0 -a $FORCE_SECONDS -lt $CHECK_SECONDS ] && FORCE_SECONDS=$CHECK_SECONDS	# FORCE_SECONDS >= CHECK_SECONDS or 0
+get_seconds CHECK_SECONDS "${check_interval:-10}" "${check_unit:-minutes}" # default 10 min
+get_seconds FORCE_SECONDS "${force_interval:-72}" "${force_unit:-hours}"	 # default 3 days
+get_seconds RETRY_SECONDS "${retry_interval:-60}" "${retry_unit:-seconds}" # default 60 sec
+[ "$CHECK_SECONDS" -lt 300 ] && CHECK_SECONDS=300		# minimum 5 minutes
+[ "$RETRY_SECONDS" -lt 1 ] && RETRY_SECONDS=1		# avoid busy retry loops
+[ "$FORCE_SECONDS" -gt 0 -a "$FORCE_SECONDS" -lt "$CHECK_SECONDS" ] && FORCE_SECONDS="$CHECK_SECONDS"	# FORCE_SECONDS >= CHECK_SECONDS or 0
 write_log 7 "check interval: $CHECK_SECONDS seconds"
 write_log 7 "force interval: $FORCE_SECONDS seconds"
 write_log 7 "retry interval: $RETRY_SECONDS seconds"
@@ -282,7 +466,14 @@ write_log 7 "retry counter : $retry_count times"
 # kill old process if it exists & set new pid file
 stop_section_processes "$SECTION_ID"
 [ $? -gt 0 ] && write_log 7 "'SIGTERM' was send to old process" || write_log 7 "No old process"
-echo $$ > $PIDFILE
+__LOCK_TRY=0
+while ! acquire_lock; do
+	__LOCK_TRY=$((__LOCK_TRY + 1))
+	[ "$__LOCK_TRY" -gt 5 ] && write_log 14 "Another instance of section '$SECTION_ID' is already running"
+	sleep 1
+done
+( umask 077; printf '%s\n' "$$" > "$PIDFILE.tmp.$$" && mv "$PIDFILE.tmp.$$" "$PIDFILE" ) 2>/dev/null || \
+	write_log 14 "Could not write PID file '$PIDFILE'"
 
 # determine when the last update was
 # the following lines should prevent multiple updates if hotplug fires multiple startups
@@ -291,18 +482,19 @@ echo $$ > $PIDFILE
 # using uptime as reference because date might not be updated via NTP client
 get_uptime CURR_TIME
 [ -e "$UPDFILE" ] && {
-	LAST_TIME=$(cat $UPDFILE)
+	LAST_TIME=$(cat "$UPDFILE" 2>/dev/null)
 	# check also LAST > CURR because link of /var/run to /tmp might be removed
 	# i.e. boxes with larger filesystems
-	[ -z "$LAST_TIME" ] && LAST_TIME=0
-	[ $LAST_TIME -gt $CURR_TIME ] && LAST_TIME=0
+	case "$LAST_TIME" in
+		''|*[!0-9]*) LAST_TIME=0 ;;
+	esac
+	[ "$LAST_TIME" -gt "$CURR_TIME" ] && LAST_TIME=0
 }
-if [ $LAST_TIME -eq 0 ]; then
+if [ "$LAST_TIME" -eq 0 ]; then
 	write_log 7 "last update: never"
 else
-	EPOCH_TIME=$(( $(date +%s) - $CURR_TIME + $LAST_TIME ))
-	EPOCH_TIME="date -d @$EPOCH_TIME +'$ddns_dateformat'"
-	write_log 7 "last update: $(eval $EPOCH_TIME)"
+	EPOCH_TIME=$(( $(date +%s) - CURR_TIME + LAST_TIME ))
+	write_log 7 "last update: $(date -d "@$EPOCH_TIME" +"$ddns_dateformat")"
 fi
 
 # verify DNS server
@@ -325,26 +517,42 @@ ERR_LAST=$?
 #     No error    or     No IP set	 otherwise retry
 [ $ERR_LAST -eq 0 -o $ERR_LAST -eq 127 ] || get_registered_ip REGISTERED_IP
 # on IPv6 we use expanded version to be shure when comparing
-[ $use_ipv6 -eq 1 ] && expand_ipv6 "$REGISTERED_IP" REGISTERED_IP
+if [ "$use_ipv6" -eq 1 ] && [ -n "$REGISTERED_IP" ]; then
+	__TMP_IP=""
+	if expand_ipv6 "$REGISTERED_IP" __TMP_IP; then
+		REGISTERED_IP="$__TMP_IP"
+	else
+		REGISTERED_IP=""
+	fi
+fi
 
 # loop endlessly, checking ip every check_interval and forcing an updating once every force_interval
-write_log 6 "Starting main loop at $(eval $DATE_PROG)"
+write_log 6 "Starting main loop at $(date_prog)"
 while : ; do
 
 	get_local_ip LOCAL_IP		# read local IP
-	[ $use_ipv6 -eq 1 ] && expand_ipv6 "$LOCAL_IP" LOCAL_IP	# on IPv6 we use expanded version
+	if [ "$use_ipv6" -eq 1 ] && [ -n "$LOCAL_IP" ]; then
+		__TMP_IP=""
+		if expand_ipv6 "$LOCAL_IP" __TMP_IP; then
+			LOCAL_IP="$__TMP_IP"
+		else
+			LOCAL_IP=""
+		fi
+	fi
 
 	# prepare update
 	# never updated or forced immediate then NEXT_TIME = 0
-	[ $FORCE_SECONDS -eq 0 -o $LAST_TIME -eq 0 ] \
+	[ "$FORCE_SECONDS" -eq 0 -o "$LAST_TIME" -eq 0 ] \
 		&& NEXT_TIME=0 \
-		|| NEXT_TIME=$(( $LAST_TIME + $FORCE_SECONDS ))
+		|| NEXT_TIME=$(( LAST_TIME + FORCE_SECONDS ))
 
 	get_uptime CURR_TIME		# get current uptime
+	WAIT_SECONDS="$CHECK_SECONDS"
+	WAIT_TYPE="Check Interval"
 
 	# send update when current time > next time or local ip different from registered ip
-	if [ $CURR_TIME -ge $NEXT_TIME -o "$LOCAL_IP" != "$REGISTERED_IP" ]; then
-		if [ $VERBOSE -gt 2 ]; then
+	if [ "$CURR_TIME" -ge "$NEXT_TIME" -o "$LOCAL_IP" != "$REGISTERED_IP" ]; then
+		if [ "$VERBOSE" -gt 2 ]; then
 			write_log 7 "Verbose Mode: $VERBOSE - NO UPDATE send"
 		elif [ "$LOCAL_IP" != "$REGISTERED_IP" ]; then
 			write_log 7 "Update needed - L: '$LOCAL_IP' <> R: '$REGISTERED_IP'"
@@ -353,7 +561,7 @@ while : ; do
 		fi
 
 		ERR_LAST=0
-		[ $VERBOSE -lt 3 ] && {
+		[ "$VERBOSE" -lt 3 ] && {
 			# only send if VERBOSE < 3
 			send_update "$LOCAL_IP"
 			ERR_LAST=$?	# save return value
@@ -365,14 +573,17 @@ while : ; do
 		# do NOT retry after RETRY_SECONDS, do retry after CHECK_SECONDS
 		# to early retrys will block most DDNS provider
 		# providers answer is checked inside send_update() function
-		if [ $ERR_LAST -eq 0 ]; then
+		if [ "$ERR_LAST" -eq 0 ]; then
 			get_uptime LAST_TIME		# we send update, so
-			echo $LAST_TIME > $UPDFILE	# save LASTTIME to file
+			printf '%s\n' "$LAST_TIME" > "$UPDFILE"	# save LASTTIME to file
 			[ "$LOCAL_IP" != "$REGISTERED_IP" ] \
 				&& write_log 6 "Update successful - IP '$LOCAL_IP' send" \
 				|| write_log 6 "Forced update successful - IP: '$LOCAL_IP' send"
-		elif [ $ERR_LAST -eq 127 ]; then
+		elif [ "$ERR_LAST" -eq 127 ]; then
 			write_log 3 "No update send to DDNS Provider"
+			# nothing was sent to the provider, so retrying after retry interval is safe
+			WAIT_SECONDS="$RETRY_SECONDS"
+			WAIT_TYPE="Retry Interval"
 		else
 			write_log 3 "IP update not accepted by DDNS Provider"
 		fi
@@ -380,23 +591,30 @@ while : ; do
 
 	# now we wait for check interval before testing if update was recognized
 	# only sleep if VERBOSE <= 2 because otherwise nothing was send
-	[ $VERBOSE -le 2 ] && {
-		write_log 7 "Waiting $CHECK_SECONDS seconds (Check Interval)"
-		sleep $CHECK_SECONDS &
+	[ "$VERBOSE" -le 2 ] && {
+		write_log 7 "Waiting $WAIT_SECONDS seconds ($WAIT_TYPE)"
+		sleep "$WAIT_SECONDS" &
 		PID_SLEEP=$!
-		wait $PID_SLEEP	# enable trap-handler
+		wait "$PID_SLEEP"	# enable trap-handler
 		PID_SLEEP=0
 	} || write_log 7 "Verbose Mode: $VERBOSE - NO Check Interval waiting"
 
 	REGISTERED_IP=""		# clear variable
 	get_registered_ip REGISTERED_IP	# get registered/public IP
-	[ $use_ipv6 -eq 1 ] && expand_ipv6 "$REGISTERED_IP" REGISTERED_IP	# on IPv6 we use expanded version
+	if [ "$use_ipv6" -eq 1 ] && [ -n "$REGISTERED_IP" ]; then
+		__TMP_IP=""
+		if expand_ipv6 "$REGISTERED_IP" __TMP_IP; then
+			REGISTERED_IP="$__TMP_IP"
+		else
+			REGISTERED_IP=""
+		fi
+	fi
 
 	# IP's are still different
 	if [ "$LOCAL_IP" != "$REGISTERED_IP" ]; then
-		if [ $VERBOSE -le 1 ]; then	# VERBOSE <=1 then retry
-			ERR_UPDATE=$(( $ERR_UPDATE + 1 ))
-			[ $retry_count -gt 0 -a $ERR_UPDATE -gt $retry_count ] && \
+		if [ "$VERBOSE" -le 1 ]; then	# VERBOSE <=1 then retry
+			ERR_UPDATE=$(( ${ERR_UPDATE:-0} + 1 ))
+			[ "$retry_count" -gt 0 -a "$ERR_UPDATE" -gt "$retry_count" ] && \
 				write_log 14 "Updating IP at DDNS provider failed after $retry_count retries"
 			write_log 4 "Updating IP at DDNS provider failed - starting retry $ERR_UPDATE/$retry_count"
 			continue # loop to beginning
@@ -410,11 +628,11 @@ while : ; do
 	fi
 
 	# force_update=0 or VERBOSE > 1 - leave here
-	[ $VERBOSE -gt 1 ]  && write_log 7 "Verbose Mode: $VERBOSE - NO reloop"
-	[ $FORCE_SECONDS -eq 0 ] && write_log 6 "Configured to run once"
-	[ $VERBOSE -gt 1 -o $FORCE_SECONDS -eq 0 ] && exit 0
+	[ "$VERBOSE" -gt 1 ]  && write_log 7 "Verbose Mode: $VERBOSE - NO reloop"
+	[ "$FORCE_SECONDS" -eq 0 ] && write_log 6 "Configured to run once"
+	[ "$VERBOSE" -gt 1 -o "$FORCE_SECONDS" -eq 0 ] && exit 0
 
-	write_log 6 "Rerun IP check at $(eval $DATE_PROG)"
+	write_log 6 "Rerun IP check at $(date_prog)"
 done
 # we should never come here there must be a programming error
 write_log 12 "Error in 'dynamic_dns_updater.sh - program coding error"

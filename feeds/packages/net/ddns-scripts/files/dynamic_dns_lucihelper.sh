@@ -26,6 +26,7 @@ Commands:
  start               start given SECTION
  reload              force running ddns processes to reload changed configuration
  restart             restart all ddns processes
+ stop                stop given SECTION or all
 
 Parameters:
  -6                  => use_ipv6=1          (default 0)
@@ -39,7 +40,7 @@ Parameters:
  -s SCRIPT           => ip_script=SCRIPT; ip_source="script"
  -t                  => force_dnstcp=1      (default 0)
  -u URL              => ip_url=URL; ip_source="web"
- -S SECTION          SECTION to start
+ -S SECTION          SECTION to [start|stop]
 
  -h                  => show this help and exit
  -L                  => use_logfile=1    (default 0)
@@ -50,7 +51,7 @@ EOF
 }
 
 usage_err() {
-	printf %s\\n "$MYPROG: $@" >&2
+	printf '%s%s\n' "$MYPROG: " "$*" >&2
 	usage >&2
 	exit 255
 }
@@ -89,20 +90,53 @@ while getopts ":6d:fghi:l:n:p:s:S:tu:Lv:V" OPT; do
 		L)	use_logfile=1;;
 		v)	VERBOSE=$OPTARG;;
 		S)	SECTION=$OPTARG;;
-		V)	printf %s\\n "ddns-scripts $VERSION"; exit 255;;
+		V)	printf '%s\n' "ddns-scripts $VERSION"; exit 255;;
 		:)	usage_err "option -$OPTARG missing argument";;
 		\?)	usage_err "invalid option -$OPTARG";;
 		*)	usage_err "unhandled option -$OPT $OPTARG";;
 	esac
 done
-shift $((OPTIND - 1 ))	# OPTIND is 1 based
+shift $((OPTIND - 1))	# OPTIND is 1 based
+
+case "$VERBOSE" in
+	''|*[!0-9]*) usage_err "invalid verbose level '$VERBOSE'" ;;
+esac
+# same checks as sanitize_variable in dynamic_dns_updater.sh,
+# whose write_log does not terminate the LuCI helper
+[ -n "$lookup_host" ] && ! check_charset "$lookup_host" "$DNS_CHARSET" && \
+	usage_err "invalid characters in lookup_host"
+[ -n "$lookup_host" ] && case "$lookup_host" in -*) usage_err "invalid lookup_host" ;; esac
+[ -n "$dns_server" ] && ! check_charset "$dns_server" "$DNS_CHARSET" && \
+	usage_err "invalid characters in dns_server"
+[ -n "$dns_server" ] && case "$dns_server" in -*) usage_err "invalid dns_server" ;; esac
+[ -n "$ip_network" ] && ! check_charset "$ip_network" "$NET_CHARSET" && \
+	usage_err "invalid characters in ip_network"
+[ -n "$ip_network" ] && case "$ip_network" in -*) usage_err "invalid ip_network" ;; esac
+[ -n "$ip_interface" ] && ! check_charset "$ip_interface" "$NET_CHARSET" && \
+	usage_err "invalid characters in ip_interface"
+[ -n "$ip_interface" ] && case "$ip_interface" in -*) usage_err "invalid ip_interface" ;; esac
+[ -n "$ip_script" ] && case "$ip_script" in /*) ;; *) usage_err "ip_script must be an absolute path" ;; esac
+[ -n "$ip_url" ] && case "$ip_url" in
+	http://*|https://*) ;;
+	*) usage_err "invalid ip_url scheme" ;;
+esac
+[ -n "$proxy" ] && case "$proxy" in *[[:cntrl:][:space:]]*) usage_err "invalid characters in proxy" ;; esac
+if [ -n "$SECTION" ]; then
+	if ! check_charset "$SECTION" "$SECTION_CHARSET"; then
+		usage_err "invalid characters in section"
+	fi
+	case "$SECTION" in
+		-*|.*|*..*) usage_err "invalid section name" ;;
+	esac
+fi
 
 [ $# -eq 0 ] && usage_err "missing command"
 
+umask 077
 __RET=0
 case "$1" in
 	get_registered_ip)
-		[ -z "$lookup_host" ] && usage_err "command 'get_registered_ip': 'lookup_host' not set" 
+		[ -z "$lookup_host" ] && usage_err "command 'get_registered_ip': 'lookup_host' not set"
 		write_log 7 "-----> get_registered_ip IP"
 		[ -z "$SECTION" ] || IPFILE="$ddns_rundir/$SECTION.ip"
 		IP=""
@@ -112,19 +146,19 @@ case "$1" in
 		printf "%s" "$IP"
 		;;
 	verify_dns)
-		[ -z "$dns_server" ] && usage_err "command 'verify_dns': 'dns_server' not set" 
+		[ -z "$dns_server" ] && usage_err "command 'verify_dns': 'dns_server' not set"
 		write_log 7 "-----> verify_dns '$dns_server'"
 		verify_dns "$dns_server"
 		__RET=$?
 		;;
 	verify_proxy)
-		[ -z "$proxy" ] && usage_err "command 'verify_proxy': 'proxy' not set" 
+		[ -z "$proxy" ] && usage_err "command 'verify_proxy': 'proxy' not set"
 		write_log 7 "-----> verify_proxy '$proxy'"
 		verify_proxy "$proxy"
 		__RET=$?
 		;;
 	get_local_ip)
-		[ -z "$ip_source" ] && usage_err "command 'get_local_ip': 'ip_source' not set" 
+		[ -z "$ip_source" ] && usage_err "command 'get_local_ip': 'ip_source' not set"
 		[ -n "$proxy" -a "$ip_source" = "web" ] && {
 			# proxy defined, used for ip_source=web
 			export HTTP_PROXY="http://$proxy"
@@ -146,20 +180,27 @@ case "$1" in
 		__RET=$?
 		;;
 	start)
-		[ -z "$SECTION" ] &&  usage_err "command 'start': 'SECTION' not set"
-		if [ $VERBOSE -eq 0 ]; then	# start in background
-			$DDNSPRG -v 0 -S $SECTION -- start &
+		[ -z "$SECTION" ] && usage_err "command 'start': 'SECTION' not set"
+		if [ "$VERBOSE" -eq 0 ]; then	# start in background
+			"$DDNSPRG" -v 0 -S "$SECTION" -- start >/dev/null 2>&1 &
 		else
-			$DDNSPRG -v $VERBOSE -S $SECTION -- start
+			"$DDNSPRG" -v "$VERBOSE" -S "$SECTION" -- start
 		fi
 		;;
 	reload)
-		$DDNSPRG -- reload
+		"$DDNSPRG" -- reload
 		;;
 	restart)
-		$DDNSPRG -- stop
+		"$DDNSPRG" -- stop
 		sleep 1
-		$DDNSPRG -- start
+		"$DDNSPRG" -- start
+		;;
+	stop)
+		if [ -n "$SECTION" ]; then
+			"$DDNSPRG" -S "$SECTION" -- stop
+		else
+			"$DDNSPRG" -- stop
+		fi
 		;;
 	*)
 		__RET=255
@@ -167,6 +208,6 @@ case "$1" in
 esac
 
 # remove out and err file
-[ -f $DATFILE ] && rm -f $DATFILE
-[ -f $ERRFILE ] && rm -f $ERRFILE
-return $__RET
+[ -f "$DATFILE" ] && rm -f "$DATFILE"
+[ -f "$ERRFILE" ] && rm -f "$ERRFILE"
+exit $__RET

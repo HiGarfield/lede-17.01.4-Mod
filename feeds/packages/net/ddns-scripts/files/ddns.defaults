@@ -21,12 +21,21 @@ mod_cloudflare_v1_domain() {
 	local mcd_ctld=""
 	local mcd_ftld=""
 
+	case "$mcd_fqdn" in
+		''|*[!A-Za-z0-9._@-]*)
+			printf "%s\n" "mod_cloudflare_v1_domain() - invalid FQDN '$mcd_fqdn'" >&2
+			return 1
+			;;
+	esac
+
 	# check if already new syntax, "@" inside string
-	if [ $( printf "%s" "$mcd_fqdn" | grep -cF "@" 2>/dev/null ) -gt 0 ]; then
-		# already done
-		printf "%s" "$mcd_fqdn"
-		return 0
-	fi
+	case "$mcd_fqdn" in
+		*@*)
+			# already done
+			printf "%s" "$mcd_fqdn"
+			return 0
+			;;
+	esac
 
 	# we need to do in one line because otherwise sh doesn't work correctly
 	# to lower | replace "." to " " | awk invert word order
@@ -42,16 +51,16 @@ mod_cloudflare_v1_domain() {
 			shift
 		fi
 		# check if TLD exact match in public_suffix_name.dat, save TLD
-		zcat $g_pslfile | grep -E "^$mcd_ctld$" >/dev/null 2>&1 && {
+		zcat "$g_pslfile" | grep -Fxq -- "$mcd_ctld" && {
 			mcd_ftld="$mcd_ctld"		# save found
 			mcd_fdom="${1:-}"		# save domain next step might be invalid
 			continue
 		}
 		# check if match any "*" in public_suffix_name.dat,
-		zcat $g_pslfile | grep -E "^\*.$mcd_ctld$" >/dev/null 2>&1 && {
+		zcat "$g_pslfile" | grep -Fxq -- "*.$mcd_ctld" && {
 			[ -z "${1:-}" ] && break	# no more data break
 			# check if next level TLD match excludes "!" in tld_names.dat
-			if zcat $g_pslfile | grep -E "^!$1.$mcd_ctld$" >/dev/null 2>&1 ; then
+			if zcat "$g_pslfile" | grep -Fxq -- "!$1.$mcd_ctld" ; then
 				mcd_ftld="$mcd_ctld"	# Yes
 			else
 				mcd_ftld="$1.$mcd_ctld"
