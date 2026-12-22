@@ -1,0 +1,67 @@
+--- a/src/statefiles.c
++++ b/src/statefiles.c
+@@ -182,9 +182,36 @@ static void statefiles_write_state6_addr
+ 				  " %s/%d", ipbuf, prefix);
+ }
+ 
++static const char *statefiles_escape_hostname(char *dst, size_t dstlen, const char *src)
++{
++	size_t pos = 0;
++
++	if (dstlen == 0)
++		return dst;
++
++	for (const unsigned char *c = (const unsigned char *)src; *c; c++) {
++		if ((*c >= '0' && *c <= '9') ||
++		    (*c >= 'A' && *c <= 'Z') ||
++		    (*c >= 'a' && *c <= 'z') ||
++		    *c == '-' || *c == '_' || *c == '.') {
++			if (pos + 1 >= dstlen)
++				break;
++			dst[pos++] = *c;
++		} else {
++			if (pos + 4 >= dstlen)
++				break;
++			pos += sprintf(&dst[pos], "\\x%02x", *c);
++		}
++	}
++
++	dst[pos] = '\0';
++	return dst;
++}
++
+ static void statefiles_write_state6(struct write_ctxt *ctxt, struct dhcpv6_lease *lease)
+ {
+ 	char duidbuf[DUID_HEXSTRLEN];
++	char hostbuf[DNS_MAX_NAME_LEN * 4];
+ 
+ 	ctxt->buf_idx = 0;
+ 	odhcpd_enum_addr6(ctxt->iface, lease, ctxt->now, statefiles_write_state6_addr, ctxt);
+@@ -199,7 +226,8 @@ static void statefiles_write_state6(stru
+ 		"# %s %s %x %s%s %" PRId64 " %" PRIx64 " %" PRIu8 "%s\n",
+ 		ctxt->iface->ifname, duidbuf, ntohl(lease->iaid),
+ 		(lease->flags & OAF_BROKEN_HOSTNAME) ? "broken\\x20" : "",
+-		(lease->hostname ? lease->hostname : "-"),
++		statefiles_escape_hostname(hostbuf, sizeof(hostbuf),
++					   lease->hostname ? lease->hostname : "-"),
+ 		(lease->valid_until > ctxt->now ?
+ 		 (int64_t)(lease->valid_until - ctxt->now + ctxt->wall_time) :
+ 		 (INFINITE_VALID(lease->valid_until) ? -1 : 0)),
+@@ -214,6 +242,7 @@ static void statefiles_write_state4(stru
+ {
+ 	char hexhwaddr[sizeof(lease->hwaddr) * 2 + 1];
+ 	char ipbuf[INET6_ADDRSTRLEN];
++	char hostbuf[DNS_MAX_NAME_LEN * 4];
+ 
+ 	inet_ntop(AF_INET, &lease->ipv4, ipbuf, sizeof(ipbuf));
+ 
+@@ -232,7 +261,8 @@ static void statefiles_write_state4(stru
+ 		"# %s %s ipv4 %s%s %" PRId64 " %x 32 %s/32\n",
+ 		ctxt->iface->ifname, hexhwaddr,
+ 		(lease->flags & OAF_BROKEN_HOSTNAME) ? "broken\\x20" : "",
+-		(lease->hostname ? lease->hostname : "-"),
++		statefiles_escape_hostname(hostbuf, sizeof(hostbuf),
++					   lease->hostname ? lease->hostname : "-"),
+ 		(lease->valid_until > ctxt->now ?
+ 		 (int64_t)(lease->valid_until - ctxt->now + ctxt->wall_time) :
+ 		 (INFINITE_VALID(lease->valid_until) ? -1 : 0)),
