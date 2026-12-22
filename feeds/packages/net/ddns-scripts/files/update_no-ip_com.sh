@@ -10,43 +10,63 @@
 # so we send a dummy (localhost) and a seconds later we send the correct IP addr
 #
 local __DUMMY
-local __UPDURL="http://[USERNAME]:[PASSWORD]@dynupdate.no-ip.com/nic/update?hostname=[DOMAIN]&myip=[IP]"
+local __UPDURL="https://[USERNAME]:[PASSWORD]@dynupdate.no-ip.com/nic/update?hostname=[DOMAIN]&myip=[IP]"
 # inside url we need username and password
 [ -z "$username" ] && write_log 14 "Service section not configured correctly! Missing 'username'"
 [ -z "$password" ] && write_log 14 "Service section not configured correctly! Missing 'password'"
+[ -n "$domain" ] || write_log 14 "Service section not configured correctly! Missing 'domain'"
+if ! is_valid_ip "$__IP"; then write_log 14 "Invalid IP address '$__IP'"; fi
+case "$domain" in
+	*[!A-Za-z0-9._-]*) write_log 14 "Invalid domain '$domain'" ;;
+esac
 
 # set IP version dependend dummy (localhost)
-[ $use_ipv6 -eq 0 ] && __DUMMY="127.0.0.1" || __DUMMY="::1"
+[ "${use_ipv6:-0}" -eq 0 ] && __DUMMY="127.0.0.1" || __DUMMY="::1"
+
+# build URL without sed replacement semantics
+build_url() {
+	local __R="$__UPDURL"
+	__R=$(replace_placeholder "$__R" "[USERNAME]" "$URL_USER")
+	__R=$(replace_placeholder "$__R" "[PASSWORD]" "$URL_PASS")
+	__R=$(replace_placeholder "$__R" "[DOMAIN]" "$domain")
+	__R=$(replace_placeholder "$__R" "[IP]" "$1")
+	printf '%s' "$__R"
+}
 
 # lets do DUMMY transfer
 write_log 7 "sending dummy IP to 'no-ip.com'"
-__URL=$(echo $__UPDURL | sed -e "s#\[USERNAME\]#$URL_USER#g" -e "s#\[PASSWORD\]#$URL_PASS#g" \
-			       -e "s#\[DOMAIN\]#$domain#g" -e "s#\[IP\]#$__DUMMY#g")
-[ $use_https -ne 0 ] && __URL=$(echo $__URL | sed -e 's#^http:#https:#')
+__URL=$(build_url "$__DUMMY")
+[ "${use_https:-0}" -ne 0 ] && {
+	case "$__URL" in
+		http://*) __URL="https://${__URL#http://}" ;;
+	esac
+}
 
 do_transfer "$__URL" || return 1
 
-write_log 7 "'no-ip.com' answered:\n$(cat $DATFILE)"
+write_log 7 "'no-ip.com' answered:\n$(cat "$DATFILE")"
 # analyse provider answers
 # "good [IP_ADR]"	= successful
 # "nochg [IP_ADR]"	= no change but OK
-grep -E "good|nochg" $DATFILE >/dev/null 2>&1 || return 1
+grep -E "good|nochg" "$DATFILE" >/dev/null 2>&1 || return 1
 
 # lets wait a seconds
 sleep 1
 
 # now send the correct data
 write_log 7 "sending real IP to 'no-ip.com'"
-__URL=$(echo $__UPDURL | sed -e "s#\[USERNAME\]#$URL_USER#g" -e "s#\[PASSWORD\]#$URL_PASS#g" \
-			       -e "s#\[DOMAIN\]#$domain#g" -e "s#\[IP\]#$__IP#g")
-[ $use_https -ne 0 ] && __URL=$(echo $__URL | sed -e 's#^http:#https:#')
+__URL=$(build_url "$__IP")
+[ "${use_https:-0}" -ne 0 ] && {
+	case "$__URL" in
+		http://*) __URL="https://${__URL#http://}" ;;
+	esac
+}
 
 do_transfer "$__URL" || return 1
 
-write_log 7 "'no-ip.com' answered:\n$(cat $DATFILE)"
+write_log 7 "'no-ip.com' answered:\n$(cat "$DATFILE")"
 # analyse provider answers
 # "good [IP_ADR]"	= successful
 # "nochg [IP_ADR]"	= no change but OK
-grep -E "good|nochg" $DATFILE >/dev/null 2>&1
+grep -E "good|nochg" "$DATFILE" >/dev/null 2>&1
 return $?	# "0" if "good" or "nochg" found
-

@@ -15,18 +15,19 @@
 #
 # variable __IP already defined with the ip-address to use for update
 #
-[ $use_https -eq 0 ] && write_log 14 "Cloudflare only support updates via Secure HTTP (HTTPS). Please correct configuration!"
+[ "$use_https" -eq 0 ] && write_log 14 "Cloudflare only support updates via Secure HTTP (HTTPS). Please correct configuration!"
 [ -z "$username" ] && write_log 14 "Service section not configured correctly! Missing 'username'"
 [ -z "$password" ] && write_log 14 "Service section not configured correctly! Missing 'password'"
 
 local __RECID __URL __KEY __KEYS __FOUND __SUBDOM __DOMAIN __FQDN
+local __E_USER __E_PASS __E_SUB __E_DOM __E_IP __E_NAME
 
 # split __SUBDOM __DOMAIN from $domain
 # given data:
 # @example.com for "domain record"
 # host.sub@example.com for a "host record"
-__SUBDOM=$(printf %s "$domain" | cut -d@ -f1)
-__DOMAIN=$(printf %s "$domain" | cut -d@ -f2)
+__SUBDOM=$(printf '%s' "$domain" | cut -d@ -f1)
+__DOMAIN=$(printf '%s' "$domain" | cut -d@ -f2)
 
 # Cloudflare v1 needs:
 # __DOMAIN = the base domain i.e. example.com
@@ -39,6 +40,12 @@ if [ -z "$__SUBDOM" -o "$__SUBDOM" = "$__DOMAIN" ]; then
 else
 	__FQDN="${__SUBDOM}.${__DOMAIN}"
 fi
+case "$__DOMAIN" in
+	''|*[!A-Za-z0-9._-]*) write_log 14 "Invalid domain '$__DOMAIN'" ;;
+esac
+case "$__SUBDOM" in
+	*[!A-Za-z0-9._-]*) write_log 14 "Invalid subdomain '$__SUBDOM'" ;;
+esac
 
 # parse OpenWrt script with
 # functions for parsing and generating json
@@ -62,26 +69,31 @@ type "json_get_keys" >/dev/null 2>&1 || json_get_keys() {
 # function to "sed" unwanted string parts from DATFILE
 cleanup() {
 	# based on the sample output on cloudflare.com homepage we need to do some cleanup
-	sed -i 's/^[ \t]*//;s/[ \t]*$//' $DATFILE	# remove invisible chars at beginning and end of lines
-	sed -i '/^-$/d' $DATFILE			# remove lines with "-" (dash)
-	sed -i '/^$/d' $DATFILE				# remove empty lines
-	sed -i "#'##g" $DATFILE				# remove "'" (single quote)
+	sed -i 's/^[ \t]*//;s/[ \t]*$//' "$DATFILE"	# remove invisible chars at beginning and end of lines
+	sed -i '/^-$/d' "$DATFILE"			# remove lines with "-" (dash)
+	sed -i '/^$/d' "$DATFILE"			# remove empty lines
+	sed -i "s/'//g" "$DATFILE"			# remove "'" (single quote)
 }
+
+urlencode __E_USER "$username"
+urlencode __E_PASS "$password"
+urlencode __E_DOM "$__DOMAIN"
+urlencode __E_SUB "$__SUBDOM"
 
 [ -n "$rec_id" ] && __RECID="$rec_id" || {
 	# build url according to cloudflare client api at https://www.cloudflare.com/docs/client-api.html
 	# to "rec_load_all" to detect rec_id needed for update
 	__URL="https://www.cloudflare.com/api_json.html"	# https://www.cloudflare.com/api_json.html
 	__URL="${__URL}?a=rec_load_all"				#  -d 'a=rec_load_all'
-	__URL="${__URL}&tkn=$password"				#  -d 'tkn=8afbe6dea02407989af4dd4c97bb6e25'
-	__URL="${__URL}&email=$username"			#  -d 'email=sample@example.com'
-	__URL="${__URL}&z=$__DOMAIN"				#  -d 'z=example.com'
+	__URL="${__URL}&tkn=$__E_PASS"				#  -d 'tkn=8afbe6dea02407989af4dd4c97bb6e25'
+	__URL="${__URL}&email=$__E_USER"			#  -d 'email=sample@example.com'
+	__URL="${__URL}&z=$__E_DOM"				#  -d 'z=example.com'
 
 	# lets request the data
 	do_transfer "$__URL" || return 1
 
 	cleanup				# cleanup dat file
-	json_load "$(cat $DATFILE)"	# lets extract data
+	json_load "$(cat "$DATFILE")" || { write_log 4 "Invalid JSON answer from Cloudflare"; return 1; }
 	__FOUND=0			# found record indicator
 	json_get_var __RES "result"	# cloudflare result of last request
 	json_get_var __MSG "msg"	# cloudflare error message
@@ -103,14 +115,14 @@ cleanup() {
 		json_get_var __TYPE "type"
 		if [ "$__NAME" = "$__FQDN" ]; then
 			# we must verify IPv4 and IPv6 because there might be both for the same host
-			[ \( $use_ipv6 -eq 0 -a "$__TYPE" = "A" \) -o \( $use_ipv6 -eq 1 -a "$__TYPE" = "AAAA" \) ] && {
+			[ \( "${use_ipv6:-0}" -eq 0 -a "$__TYPE" = "A" \) -o \( "${use_ipv6:-0}" -eq 1 -a "$__TYPE" = "AAAA" \) ] && {
 				__FOUND=1	# mark found
 				break		# found leave for loop
 			}
 		fi
 		json_select ..
 	done
-	[ $__FOUND -eq 0 ] && {
+	[ "$__FOUND" -eq 0 ] && {
 		# we don't need to continue trying to update cloudflare because record to update does not exist
 		# user has to setup record first outside ddns-scripts
 		write_log 14 "No valid record found at Cloudflare setup. Please create first!"
@@ -119,24 +131,30 @@ cleanup() {
 	json_cleanup			# cleanup
 	write_log 7 "rec_id '$__RECID' detected for host/domain '$__FQDN'"
 }
+case "$__RECID" in
+	''|*[!A-Za-z0-9_-]*) write_log 14 "Invalid Cloudflare record id '$__RECID'" ;;
+esac
+
+urlencode __E_IP "$__IP"
+urlencode __E_NAME "${__SUBDOM:-$__DOMAIN}"
 
 # build url according to cloudflare client api at https://www.cloudflare.com/docs/client-api.html
 # for "rec_edit" to update IP address
 __URL="https://www.cloudflare.com/api_json.html"	# https://www.cloudflare.com/api_json.html
 __URL="${__URL}?a=rec_edit"				#  -d 'a=rec_edit'
-__URL="${__URL}&tkn=$password"				#  -d 'tkn=8afbe6dea02407989af4dd4c97bb6e25'
+__URL="${__URL}&tkn=$__E_PASS"				#  -d 'tkn=8afbe6dea02407989af4dd4c97bb6e25'
 __URL="${__URL}&id=$__RECID"				#  -d 'id=9001'
-__URL="${__URL}&email=$username"			#  -d 'email=sample@example.com'
-__URL="${__URL}&z=$__DOMAIN"				#  -d 'z=example.com'
+__URL="${__URL}&email=$__E_USER"			#  -d 'email=sample@example.com'
+__URL="${__URL}&z=$__E_DOM"				#  -d 'z=example.com'
 
-[ $use_ipv6 -eq 0 ] && __URL="${__URL}&type=A"		#  -d 'type=A'		(IPv4)
-[ $use_ipv6 -eq 1 ] && __URL="${__URL}&type=AAAA"	#  -d 'type=AAAA'	(IPv6)
+[ "${use_ipv6:-0}" -eq 0 ] && __URL="${__URL}&type=A"		#  -d 'type=A'		(IPv4)
+[ "${use_ipv6:-0}" -eq 1 ] && __URL="${__URL}&type=AAAA"	#  -d 'type=AAAA'	(IPv6)
 
 # handle subdomain or domain record
-[ -n "$__SUBDOM" ] && __URL="${__URL}&name=$__SUBDOM"	#  -d 'name=sub'	(HOST/SUBDOMAIN)
-[ -z "$__SUBDOM" ] && __URL="${__URL}&name=$__DOMAIN"	#  -d 'name=example.com'(DOMAIN)
+[ -n "$__SUBDOM" ] && __URL="${__URL}&name=$__E_SUB"	#  -d 'name=sub'	(HOST/SUBDOMAIN)
+[ -z "$__SUBDOM" ] && __URL="${__URL}&name=$__E_DOM"	#  -d 'name=example.com'(DOMAIN)
 
-__URL="${__URL}&content=$__IP"				#  -d 'content=1.2.3.4'
+__URL="${__URL}&content=$__E_IP"			#  -d 'content=1.2.3.4'
 __URL="${__URL}&service_mode=0"				#  -d 'service_mode=0'
 __URL="${__URL}&ttl=1"					#  -d 'ttl=1'
 
@@ -144,7 +162,7 @@ __URL="${__URL}&ttl=1"					#  -d 'ttl=1'
 do_transfer "$__URL" || return 1
 
 cleanup				# cleanup tmp file
-json_load "$(cat $DATFILE)"	# lets extract data
+json_load "$(cat "$DATFILE")" || { write_log 4 "Invalid JSON answer from Cloudflare"; return 1; }
 json_get_var __RES "result"	# cloudflare result of last request
 json_get_var __MSG "msg"	# cloudflare error message
 [ "$__RES" != "success" ] && {
