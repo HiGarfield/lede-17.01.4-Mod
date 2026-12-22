@@ -1,0 +1,42 @@
+--- a/src/dhcpv6-ia.c
++++ b/src/dhcpv6-ia.c
+@@ -940,7 +940,8 @@ static bool dhcpv6_ia_on_link(const stru
+ ssize_t dhcpv6_ia_handle_IAs(uint8_t *buf, size_t buflen, struct interface *iface,
+ 		const struct sockaddr_in6 *addr, const void *data, const uint8_t *end)
+ {
+-	struct dhcpv6_lease *first = NULL;
++	uint8_t first_key[16];
++	bool first_key_valid = false;
+ 	const struct dhcpv6_client_header *hdr = data;
+ 	time_t now = odhcpd_time();
+ 	uint16_t otype, olen, duid_len = 0;
+@@ -1157,8 +1158,8 @@ proceed:
+ 						a->iface = iface;
+ 						a->flags = (is_pd ? OAF_DHCPV6_PD : OAF_DHCPV6_NA);
+ 
+-						if (first)
+-							memcpy(a->key, first->key, sizeof(a->key));
++						if (first_key_valid)
++							memcpy(a->key, first_key, sizeof(a->key));
+ 						else
+ 							odhcpd_urandom(a->key, sizeof(a->key));
+ 
+@@ -1191,7 +1192,7 @@ proceed:
+ 				/* Send NOTONLINK status for the IA */
+ 				status = DHCPV6_STATUS_NOTONLINK;
+ 				assigned = false;
+-			} else if (accept_reconf && assigned && !first &&
++			} else if (accept_reconf && assigned && !first_key_valid &&
+ 					hdr->msg_type != DHCPV6_MSG_REBIND) {
+ 				size_t handshake_len = 4;
+ 				buf[0] = 0;
+@@ -1218,7 +1219,8 @@ proceed:
+ 				buflen -= handshake_len;
+ 				response_len += handshake_len;
+ 
+-				first = a;
++				memcpy(first_key, a->key, sizeof(first_key));
++				first_key_valid = true;
+ 			}
+ 
+ 			ia_response_len = build_ia(buf, buflen, status, ia, a, iface,
