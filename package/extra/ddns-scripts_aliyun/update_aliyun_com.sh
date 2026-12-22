@@ -15,9 +15,14 @@
 # 检查传入参数
 [ -z "$username" ] && write_log 14 "Username can not be empty"
 [ -z "$password" ] && write_log 14 "Password can not be empty"
+[ -z "$domain" ] && write_log 14 "Domain can not be empty"
+case "$username" in *[[:cntrl:]]*) write_log 14 "Invalid control character in username" ;; esac
+case "$password" in *[[:cntrl:]]*) write_log 14 "Invalid control character in password" ;; esac
 
 # 检查外部调用工具
-$(command -v wget) -V 2>/dev/null | grep -F -q +https || write_log 13 "Wget with SSL support is needed"
+__WGET=$(command -v wget)
+[ -z "$__WGET" ] && write_log 13 "Wget is needed"
+"$__WGET" -V 2>/dev/null | grep -F -q +https || write_log 13 "Wget with SSL support is needed"
 command -v sed >/dev/null 2>&1 || write_log 13 "Sed is needed"
 command -v openssl >/dev/null 2>&1 || write_log 13 "openssl-util is needed"
 
@@ -26,11 +31,11 @@ command -v openssl >/dev/null 2>&1 || write_log 13 "openssl-util is needed"
 
 # 变量声明
 local __HOST __DOMAIN __TYPE __URLBASE __CMDBASE __URLARGS __SEPARATOR __RECID
-if [ $use_https -eq 0 ]; then
-	__URLBASE="http://alidns.aliyuncs.com/"
-else
-	__URLBASE="https://alidns.aliyuncs.com/"
+# Always use HTTPS to protect the API signature and credentials in transit
+if [ "${use_https:-0}" -eq 0 ]; then
+	use_https=1
 fi
+__URLBASE="https://alidns.aliyuncs.com/"
 __SEPARATOR="&"
 
 # 从 $domain 分离主机和域名
@@ -41,6 +46,13 @@ __DOMAIN="${domain#*@}"
 if [ -z "$__HOST" ] || [ "$__HOST" = "$__DOMAIN" ]; then
 	__HOST="@"
 fi
+case "$__DOMAIN" in
+	''|*[!A-Za-z0-9._-]*) write_log 14 "Invalid domain '$__DOMAIN'" ;;
+esac
+case "$__HOST" in
+	'@'|'') ;;
+	*[!A-Za-z0-9._-]*) write_log 14 "Invalid hostname '$__HOST'" ;;
+esac
 
 # 设置记录类型
 if [ $use_ipv6 -eq 0 ]; then
@@ -51,36 +63,43 @@ fi
 
 # 构造基本通信命令
 build_command() {
-	__CMDBASE="wget --no-hsts -nv -t 1 -O $DATFILE -o $ERRFILE"
+	local __Q_DAT __Q_ERR __Q_BIND __Q_CA
+	__CMDBASE="$__WGET --no-hsts -nv -t 1 -O $(shell_quote "$DATFILE") -o $(shell_quote "$ERRFILE")"
 	# 绑定用于通信的主机/IP
 	if [ -n "$bind_network" ]; then
-		local bind_ip run_prog
-		if [ $use_ipv6 -eq 0 ]; then
-			run_prog="network_get_ipaddr"
-		else
-			run_prog="network_get_ipaddr6"
+		local bind_ip
+		if ! check_charset "$bind_network" "$NET_CHARSET"; then
+			write_log 14 "Invalid bind_network '$bind_network'"
 		fi
-		eval "$run_prog bind_ip $bind_network" ||
-			write_log 13 "Can not detect local IP using '$run_prog $bind_network' - Error: '$?'"
+		if [ "${use_ipv6:-0}" -eq 0 ]; then
+			network_get_ipaddr bind_ip "$bind_network" ||
+				write_log 13 "Can not detect local IP using 'network_get_ipaddr $bind_network' - Error: '$?'"
+		else
+			network_get_ipaddr6 bind_ip "$bind_network" ||
+				write_log 13 "Can not detect local IP using 'network_get_ipaddr6 $bind_network' - Error: '$?'"
+		fi
 		write_log 7 "Force communication via IP '$bind_ip'"
-		__CMDBASE="$__CMDBASE --bind-address=$bind_ip"
+		__Q_BIND=$(shell_quote "$bind_ip")
+		__CMDBASE="$__CMDBASE --bind-address=$__Q_BIND"
 	fi
 	# 强制设定IP版本
-	if [ $force_ipversion -eq 1 ]; then
-		if [ $use_ipv6 -eq 0 ]; then
+	if [ "${force_ipversion:-0}" -eq 1 ]; then
+		if [ "${use_ipv6:-0}" -eq 0 ]; then
 			__CMDBASE="$__CMDBASE -4"
 		else
 			__CMDBASE="$__CMDBASE -6"
 		fi
 	fi
 	# 设置CA证书参数
-	if [ $use_https -eq 1 ]; then
-		if [ "$cacert" = "IGNORE" ] || [ -z "$cacert" ]; then
+	if [ "${use_https:-0}" -eq 1 ]; then
+		if [ "$cacert" = "IGNORE" ]; then
 			__CMDBASE="$__CMDBASE --no-check-certificate"
 		elif [ -f "$cacert" ]; then
-			__CMDBASE="$__CMDBASE --ca-certificate=${cacert}"
+			__Q_CA=$(shell_quote "$cacert")
+			__CMDBASE="$__CMDBASE --ca-certificate=$__Q_CA"
 		elif [ -d "$cacert" ]; then
-			__CMDBASE="$__CMDBASE --ca-directory=${cacert}"
+			__Q_CA=$(shell_quote "$cacert")
+			__CMDBASE="$__CMDBASE --ca-directory=$__Q_CA"
 		elif [ -n "$cacert" ]; then
 			write_log 14 "No valid certificate(s) found at '$cacert' for HTTPS communication"
 		fi
@@ -91,37 +110,40 @@ build_command() {
 
 # 用于阿里云API的通信函数
 aliyun_transfer() {
-	local __PARAM=$*
 	local __CNT=0
-	local __RUNPROG __ERR PID_SLEEP
+	local __RUNPROG __ERR __Q_URL
 
 	[ $# -eq 0 ] && write_log 12 "Error in 'aliyun_transfer()' - wrong number of parameters"
 
 	while :; do
-		build_Request $__PARAM
-		__RUNPROG="$__CMDBASE '${__URLBASE}?${__URLARGS}'"
+		build_Request "$@"
+		__Q_URL=$(shell_quote "${__URLBASE}?${__URLARGS}")
+		__RUNPROG="$__CMDBASE $__Q_URL"
 
 		write_log 7 "#> $__RUNPROG"
-		eval $__RUNPROG
+		(
+			set -f
+			eval "$__RUNPROG"
+		)
 		__ERR=$?
-		[ $__ERR -eq 0 ] && return 0
+		[ "$__ERR" -eq 0 ] && return 0
 
 		write_log 3 "Wget Error: '$__ERR'"
-		write_log 7 "$(cat $ERRFILE)"
+		[ -f "$ERRFILE" ] && write_log 7 "$(cat "$ERRFILE")"
 
-		if [ $VERBOSE -gt 1 ]; then
+		if [ "${VERBOSE:-0}" -gt 1 ]; then
 			write_log 4 "Transfer failed - Verbose Mode: $VERBOSE - NO retry on error"
 			return 1
 		fi
 
-		__CNT=$((__CNT + 1))
-		[ "$retry_count" -gt 0 ] && [ "$__CNT" -gt "$retry_count" ] &&
+		__CNT=$(( __CNT + 1 ))
+		[ "${retry_count:-0}" -gt 0 ] && [ "$__CNT" -gt "${retry_count:-0}" ] &&
 			write_log 14 "Transfer failed after $retry_count retries"
 
 		write_log 4 "Transfer failed - retry $__CNT/$retry_count in $RETRY_SECONDS seconds"
-		sleep $RETRY_SECONDS &
+		sleep "$RETRY_SECONDS" &
 		PID_SLEEP=$!
-		wait $PID_SLEEP
+		wait "$PID_SLEEP"
 		PID_SLEEP=0
 	done
 }
@@ -146,19 +168,18 @@ percentEncode() {
 
 # 构造阿里云解析请求参数
 build_Request() {
-	local args=$*
 	local string
 	local HTTP_METHOD="GET"
 
 	# 添加请求参数
 	__URLARGS=
-	for string in $args; do
+	for string in "$@"; do
 		case "${string%%=*}" in
 		Format | TTL | Version | AccessKeyId | SignatureMethod | Timestamp | SignatureVersion | SignatureNonce | Signature) ;; # 过滤公共参数
 		*) __URLARGS="$__URLARGS${__SEPARATOR}$(percentEncode "${string%%=*}")=$(percentEncode "${string#*=}")" ;;
 		esac
 	done
-	__URLARGS="${__URLARGS:1}"
+	__URLARGS="${__URLARGS#?}"
 
 	# 附加公共参数
 	string="Format=JSON"
@@ -171,20 +192,24 @@ build_Request() {
 	__URLARGS="$__URLARGS${__SEPARATOR}$(percentEncode "${string%%=*}")=$(percentEncode "${string#*=}")"
 	string="SignatureMethod=HMAC-SHA1"
 	__URLARGS="$__URLARGS${__SEPARATOR}$(percentEncode "${string%%=*}")=$(percentEncode "${string#*=}")"
-	string="Timestamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+	string="Timestamp=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 	__URLARGS="$__URLARGS${__SEPARATOR}$(percentEncode "${string%%=*}")=$(percentEncode "${string#*=}")"
 	string="SignatureVersion=1.0"
 	__URLARGS="$__URLARGS${__SEPARATOR}$(percentEncode "${string%%=*}")=$(percentEncode "${string#*=}")"
-	string="SignatureNonce="$(cat '/proc/sys/kernel/random/uuid')
+	if [ -r /proc/sys/kernel/random/uuid ]; then
+		string="SignatureNonce=$(cat /proc/sys/kernel/random/uuid)"
+	else
+		string="SignatureNonce=$(date +%s)$$"
+	fi
 	__URLARGS="$__URLARGS${__SEPARATOR}$(percentEncode "${string%%=*}")=$(percentEncode "${string#*=}")"
 
 	# 对请求参数进行排序，用于生成签名
-	string=$(echo -n "$__URLARGS" | sed 's/\'"${__SEPARATOR}"'/\n/g' | sort | sed ':label; N; s/\n/\'"${__SEPARATOR}"'/g; b label')
+	string=$(printf '%s' "$__URLARGS" | sed 's/\'"${__SEPARATOR}"'/\n/g' | LC_ALL=C sort | sed ':label; N; s/\n/\'"${__SEPARATOR}"'/g; b label')
 	# 构造用于计算签名的字符串
 	string="${HTTP_METHOD}${__SEPARATOR}$(percentEncode "/")${__SEPARATOR}$(percentEncode "$string")"
 	# 字符串计算签名HMAC值
 	# 直接通过管道进行base64编码，避免命令替换剥离二进制HMAC值的尾随换行字节(0x0A)
-	local signature=$(echo -n "$string" | openssl dgst -sha1 -hmac "${password}&" -binary | openssl base64)
+	local signature=$(printf '%s' "$string" | openssl dgst -sha1 -hmac "${password}&" -binary | openssl base64)
 
 	# 附加签名参数
 	string="Signature=$signature"
@@ -196,7 +221,8 @@ add_domain() {
 	local value
 	aliyun_transfer "Action=AddDomainRecord" "DomainName=${__DOMAIN}" "RR=${__HOST}" "Type=${__TYPE}" "Value=${__IP}" || write_log 14 "服务器通信失败"
 	json_init
-	json_load "$(cat "$DATFILE" 2>/dev/null)" >/dev/null 2>&1
+	[ -s "$DATFILE" ] || write_log 14 "API returned empty response"
+	json_load "$(cat "$DATFILE")" >/dev/null 2>&1
 	json_get_var value "Code"
 	[ -n "$value" ] && write_log 14 "API 错误: ${value}"
 	json_get_var value "RecordId"
@@ -210,7 +236,8 @@ update_domain() {
 	local value
 	aliyun_transfer "Action=UpdateDomainRecord" "RecordId=${__RECID}" "RR=${__HOST}" "Type=${__TYPE}" "Value=${__IP}" || write_log 14 "服务器通信失败"
 	json_init
-	json_load "$(cat "$DATFILE" 2>/dev/null)" >/dev/null 2>&1
+	[ -s "$DATFILE" ] || write_log 14 "API returned empty response"
+	json_load "$(cat "$DATFILE")" >/dev/null 2>&1
 	json_get_var value "Code"
 	[ -n "$value" ] && write_log 14 "API 错误: ${value}"
 	json_get_var value "RecordId"
@@ -224,7 +251,8 @@ enable_domain() {
 	local value
 	aliyun_transfer "Action=SetDomainRecordStatus" "RecordId=${__RECID}" "Status=Enable" || write_log 14 "服务器通信失败"
 	json_init
-	json_load "$(cat "$DATFILE" 2>/dev/null)" >/dev/null 2>&1
+	[ -s "$DATFILE" ] || write_log 14 "API returned empty response"
+	json_load "$(cat "$DATFILE")" >/dev/null 2>&1
 	json_get_var value "Code"
 	[ -n "$value" ] && write_log 14 "API 错误: ${value}"
 	json_get_var value "Status"
@@ -239,12 +267,14 @@ describe_domain() {
 	local ret=0
 	aliyun_transfer "Action=DescribeSubDomainRecords" "SubDomain=${__HOST}.${__DOMAIN}" "DomainName=${__DOMAIN}" "Type=${__TYPE}" "Line=default" || write_log 14 "服务器通信失败"
 	json_init
-	json_load "$(cat "$DATFILE" 2>/dev/null)" >/dev/null 2>&1
+	[ -s "$DATFILE" ] || write_log 14 "API returned empty response"
+	json_load "$(cat "$DATFILE")" >/dev/null 2>&1
 	json_get_var value "Code"
 	[ -n "$value" ] && write_log 14 "API 错误: ${value}"
 	json_get_var value "TotalCount"
 	[ -z "$value" ] && write_log 14 "API 返回异常: 缺少 TotalCount 字段"
-	if [ $value -eq 0 ]; then
+	is_uint "$value" || write_log 14 "API returned invalid TotalCount"
+	if [ "$value" -eq 0 ]; then
 		write_log 7 "解析记录不存在"
 		ret=1
 	else
@@ -252,9 +282,14 @@ describe_domain() {
 		json_select "Record" >/dev/null 2>&1
 		json_select 1 >/dev/null 2>&1
 		json_get_var __RECID "RecordId"
+		[ -z "$__RECID" ] && write_log 14 "API response missing RecordId"
+		case "$__RECID" in
+			''|*[!0-9]*) write_log 14 "API returned invalid RecordId" ;;
+		esac
 		write_log 7 "获得解析记录ID: ${__RECID}"
 		json_get_var value "Locked"
 		[ -z "$value" ] && write_log 14 "API 返回异常: 缺少 Locked 字段"
+		is_uint "$value" || write_log 14 "API returned invalid Locked field"
 		[ $value -ne 0 ] && write_log 14 "解析记录被锁定"
 		json_get_var value "Status"
 		[ "$value" != "ENABLE" ] && ret=$(($ret | 2)) && write_log 7 "解析记录被禁用"
