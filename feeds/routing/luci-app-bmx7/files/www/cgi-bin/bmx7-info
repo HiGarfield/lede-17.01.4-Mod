@@ -26,6 +26,8 @@
 #    If you ask for a directory you wil get the directory contents in JSON forman
 
 BMX7_DIR="$(uci get bmx7.general.runtimeDir 2>/dev/null)" || BMX7_DIR="/var/run/bmx7/json"
+BMX7_DIR="$(readlink -f "$BMX7_DIR" 2>/dev/null)"
+[ -d "$BMX7_DIR" ] || BMX7_DIR="/var/run/bmx7/json"
 
 #Checking if shell mode or cgi-bin mode
 if [ "$1" == "-s" ]; then
@@ -37,12 +39,6 @@ else
 
 fi
 
-check_path() {
-        [ -d "$1" ] && path=$(cd $1; pwd)
-        [ -f "$1" ] && path=$(cd $1/..; pwd)
-        [ $(echo "$path" | grep -c "^$BMX7_DIR") -ne 1 ] && exit 1
-}
-
 print_mem() {
 	echo -n '{ "memory": { "bmx7": "'
 	cat /proc/$(cat /var/run/bmx7/pid)/status |grep -i VmSize | tr -s " " | cut -d " " -f 2,3 | tr -d "\n"
@@ -50,27 +46,39 @@ print_mem() {
 }
 
 print_query() {
+	resolved="$(readlink -f "$BMX7_DIR/$1" 2>/dev/null)"
+	[ -n "$resolved" ] || return 1
+
+	case "$resolved" in
+	"$BMX7_DIR"|"$BMX7_DIR"/*)
+		;;
+	*)
+		return 1
+		;;
+	esac
+
 	# If the query is a directory
-	[ -d "$BMX7_DIR/$1" ] &&
-        {
+	[ -d "$resolved" ] &&
+	{
 	# If /all has not been specified
 		[ -z "$QALL" ] &&
 		{
-		total=$(ls $BMX7_DIR/$1 | wc -w)
+		total=$(ls "$resolved" | wc -w)
 		i=1
-        	echo -n "{ \"$1\": [ "
-	        for f in $(ls $BMX7_DIR/$1); do
-			echo -n "{ \"name\": \"$f\" }"
-			[ $i -lt $total ]  && echo -n ','
+		echo -n "{ \"$1\": [ "
+		for f in "$resolved"/*; do
+			[ -e "$f" ] || continue
+			echo -n "{ \"name\": \"$(basename "$f")\" }"
+			[ $i -lt $total ] && echo -n ','
 			i=$(( $i + 1 ))
-        	done
-	        echo -n " ] }"
+		done
+		echo -n " ] }"
 
 	# If /all has been specified, printing all the files together
 		} || {
 		comma=""
 		echo -n "[ "
-		for entry in "$BMX7_DIR/$1/"*; do
+		for entry in "$resolved"/*; do
 			[ -f "$entry" ] &&
 			{
 				${comma:+echo "$comma"}
@@ -80,10 +88,10 @@ print_query() {
 		done
 		echo -n " ]"
 		}
-        }
+	}
 
 	# If the query is a file, just printing the file
-	[ -f "$BMX7_DIR/$1" ] && cat "$BMX7_DIR/$1";
+	[ -f "$resolved" ] && cat "$resolved"
 }
 
 if [ "${QUERY##*/}" == "all" ]; then
@@ -123,8 +131,7 @@ else if [ "$QUERY" == '$tunnels' ]; then
 		exit 0
 
 		else
-		check_path "$BMX7_DIR/$QUERY"
-		print_query $QUERY
+		print_query "$QUERY"
 		exit 0
 		fi
 	fi
