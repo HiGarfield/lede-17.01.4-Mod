@@ -52,6 +52,15 @@
 
 	var dns_cache = { };
 
+	function htmlEscape(s)
+	{
+		return String(s)
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;');
+	}
+
 
 	/* wait for SVG */
 	window.setTimeout(
@@ -171,8 +180,8 @@
 
 							tr.insertCell(-1).innerHTML = c.layer3.toUpperCase();
 							tr.insertCell(-1).innerHTML = c.layer4.toUpperCase();
-							tr.insertCell(-1).innerHTML = String.format('%s:%d', src, c.sport);
-							tr.insertCell(-1).innerHTML = String.format('%s:%d', dst, c.dport);
+							tr.insertCell(-1).innerHTML = String.format('%s:%d', htmlEscape(src), c.sport);
+							tr.insertCell(-1).innerHTML = String.format('%s:%d', htmlEscape(dst), c.dport);
 
 							var traf = tr.insertCell(-1);
 							    traf.style.whiteSpace = 'nowrap';
