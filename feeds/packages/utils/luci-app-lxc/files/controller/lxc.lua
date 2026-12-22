@@ -47,6 +47,16 @@ function fork_exec(command)
 	end
 end
 
+local function valid_lxc_name(name)
+	if type(name) ~= "string" or #name == 0 or #name > 64 then
+		return false
+	end
+	if not name:match("^[%w_%-%.]+$") or name == "." or name == ".." then
+		return false
+	end
+	return not name:find("..", 1, true)
+end
+
 function index()
 	page = node("admin", "services", "lxc")
 	page.target = cbi("lxc")
@@ -94,6 +104,10 @@ end
 function lxc_create(lxc_name, lxc_template)
 	luci.http.prepare_content("text/plain")
 
+	if not valid_lxc_name(lxc_name) then
+		return luci.http.write("1")
+	end
+
 	local uci = require("uci").cursor()
 
 	local url = uci:get("lxc", "lxc", "url")
@@ -118,6 +132,10 @@ end
 function lxc_action(lxc_action, lxc_name)
 	luci.http.prepare_content("application/json")
 
+	if lxc_name and not valid_lxc_name(lxc_name) then
+		return luci.http.write_json({})
+	end
+
 	local data, ec = conn:call("lxc", lxc_action, lxc_name and { name = lxc_name} or {} )
 
 	luci.http.write_json(ec and {} or data)
@@ -138,7 +156,14 @@ end
 function lxc_configuration_get(lxc_name)
 	luci.http.prepare_content("text/plain")
 
+	if not valid_lxc_name(lxc_name) then
+		return luci.http.write("1")
+	end
+
 	local f = io.open(lxc_get_config_path() .. lxc_name .. "/config", "r")
+	if not f then
+		return luci.http.write("2")
+	end
 	local content = f:read("*all")
 	f:close()
 
@@ -147,6 +172,10 @@ end
 
 function lxc_configuration_set(lxc_name)
 	luci.http.prepare_content("text/plain")
+
+	if not valid_lxc_name(lxc_name) then
+		return luci.http.write("1")
+	end
 
 	local lxc_configuration = luci.http.formvalue("lxc_configuration")
 
