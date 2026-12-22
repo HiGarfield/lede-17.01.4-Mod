@@ -1,0 +1,14 @@
+--- a/src/dhcpv6-ia.c
++++ b/src/dhcpv6-ia.c
+@@ -986,6 +986,11 @@ ssize_t dhcpv6_ia_handle_IAs(uint8_t *bu
+ 		if (!is_pd && !is_na)
+ 			continue;
+ 
++		/* RFC8415 21.4 / 21.21: an IA_NA/IA_PD option carries at least
++		 * 12 bytes of fixed payload (iaid + t1 + t2) before sub-options. */
++		if (olen < sizeof(struct dhcpv6_ia_hdr) - 4)
++			continue;
++
+ 		struct dhcpv6_ia_hdr *ia = (struct dhcpv6_ia_hdr*)&odata[-4];
+ 		size_t ia_response_len = 0;
+ 		uint8_t reqlen = (is_pd) ? 62 : 128;
