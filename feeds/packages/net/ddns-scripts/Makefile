@@ -12,7 +12,7 @@ PKG_NAME:=ddns-scripts
 PKG_VERSION:=2.7.7
 # Release == build
 # increase on changes of services files or tld_names.dat
-PKG_RELEASE:=7
+PKG_RELEASE:=8
 
 PKG_LICENSE:=GPL-2.0
 PKG_MAINTAINER:=Christian Schoenebeck <christian.schoenebeck@gmail.com>
@@ -438,13 +438,146 @@ define Package/ddns-scripts_route53-v1/prerm
 	# if NOT run buildroot then stop service
 	[ -z "$${IPKG_INSTROOT}" ] && /etc/init.d/ddns stop				>/dev/null 2>&1
 	# remove services file entries
-	/bin/sed -i 'route53-v1/d' $${IPKG_INSTROOT}/etc/ddns/services		>/dev/null 2>&1
-	/bin/sed -i 'route53-v1/d' $${IPKG_INSTROOT}/etc/ddns/services_ipv6	>/dev/null 2>&1
+	/bin/sed -i '/route53-v1/d' $${IPKG_INSTROOT}/etc/ddns/services		>/dev/null 2>&1
+	/bin/sed -i '/route53-v1/d' $${IPKG_INSTROOT}/etc/ddns/services_ipv6	>/dev/null 2>&1
 	exit 0	# suppress errors
+endef
+
+
+###### *************************************************************************
+define Package/ddns-scripts_digitalocean.com-v2
+    $(call Package/ddns-scripts/Default)
+    TITLE:=DigitalOcean DNS API v2 (require cURL)
+    DEPENDS:=ddns-scripts +curl
+endef
+define Package/ddns-scripts_digitalocean.com-v2/description
+    Dynamic DNS Client scripts extension for DigitalOcean API v2 (require/install cURL)
+endef
+define Package/ddns-scripts_digitalocean.com-v2/preinst
+	#!/bin/sh
+	[ -z "$${IPKG_INSTROOT}" ] && /etc/init.d/ddns stop >/dev/null 2>&1
+	exit 0
+endef
+define Package/ddns-scripts_digitalocean.com-v2/install
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/files/ddns.defaults $(1)/etc/uci-defaults/ddns_digitalocean.com-v2
+	$(INSTALL_DIR) $(1)/usr/lib/ddns
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/files/update_digitalocean_com_v2.sh $(1)/usr/lib/ddns
+endef
+define Package/ddns-scripts_digitalocean.com-v2/postinst
+	#!/bin/sh
+	/bin/sed -i '/digitalocean\.com-v2/d' $${IPKG_INSTROOT}/etc/ddns/services >/dev/null 2>&1
+	/bin/sed -i '/digitalocean\.com-v2/d' $${IPKG_INSTROOT}/etc/ddns/services_ipv6 >/dev/null 2>&1
+	printf "%s\\t%s\\n" '"digitalocean.com-v2"' '"update_digitalocean_com_v2.sh"' >> $${IPKG_INSTROOT}/etc/ddns/services
+	printf "%s\\t%s\\n" '"digitalocean.com-v2"' '"update_digitalocean_com_v2.sh"' >> $${IPKG_INSTROOT}/etc/ddns/services_ipv6
+	[ -z "$${IPKG_INSTROOT}" ] && {
+		[ -x /etc/uci-defaults/ddns_digitalocean.com-v2 ] && \
+			/etc/uci-defaults/ddns_digitalocean.com-v2 && \
+				rm -f /etc/uci-defaults/ddns_digitalocean.com-v2 >/dev/null 2>&1
+		/etc/init.d/ddns enabled && \
+			/etc/init.d/ddns start >/dev/null 2>&1
+	}
+	exit 0
+endef
+define Package/ddns-scripts_digitalocean.com-v2/prerm
+	#!/bin/sh
+	[ -z "$${IPKG_INSTROOT}" ] && /etc/init.d/ddns stop >/dev/null 2>&1
+	/bin/sed -i '/digitalocean\.com-v2/d' $${IPKG_INSTROOT}/etc/ddns/services >/dev/null 2>&1
+	/bin/sed -i '/digitalocean\.com-v2/d' $${IPKG_INSTROOT}/etc/ddns/services_ipv6 >/dev/null 2>&1
+	exit 0
+endef
+
+###### *************************************************************************
+define Package/ddns-scripts_porkbun.com-v3
+    $(call Package/ddns-scripts/Default)
+    TITLE:=Porkbun DNS API v3 (require cURL)
+    DEPENDS:=ddns-scripts +curl
+endef
+define Package/ddns-scripts_porkbun.com-v3/description
+    Dynamic DNS Client scripts extension for Porkbun API v3 (require/install cURL)
+endef
+define Package/ddns-scripts_porkbun.com-v3/preinst
+	#!/bin/sh
+	[ -z "$${IPKG_INSTROOT}" ] && /etc/init.d/ddns stop >/dev/null 2>&1
+	exit 0
+endef
+define Package/ddns-scripts_porkbun.com-v3/install
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/files/ddns.defaults $(1)/etc/uci-defaults/ddns_porkbun.com-v3
+	$(INSTALL_DIR) $(1)/usr/lib/ddns
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/files/update_porkbun_v3.sh $(1)/usr/lib/ddns
+endef
+define Package/ddns-scripts_porkbun.com-v3/postinst
+	#!/bin/sh
+	/bin/sed -i '/porkbun\.com-v3/d' $${IPKG_INSTROOT}/etc/ddns/services >/dev/null 2>&1
+	/bin/sed -i '/porkbun\.com-v3/d' $${IPKG_INSTROOT}/etc/ddns/services_ipv6 >/dev/null 2>&1
+	printf "%s\\t%s\\n" '"porkbun.com-v3"' '"update_porkbun_v3.sh"' >> $${IPKG_INSTROOT}/etc/ddns/services
+	printf "%s\\t%s\\n" '"porkbun.com-v3"' '"update_porkbun_v3.sh"' >> $${IPKG_INSTROOT}/etc/ddns/services_ipv6
+	[ -z "$${IPKG_INSTROOT}" ] && {
+		[ -x /etc/uci-defaults/ddns_porkbun.com-v3 ] && \
+			/etc/uci-defaults/ddns_porkbun.com-v3 && \
+				rm -f /etc/uci-defaults/ddns_porkbun.com-v3 >/dev/null 2>&1
+		/etc/init.d/ddns enabled && \
+			/etc/init.d/ddns start >/dev/null 2>&1
+	}
+	exit 0
+endef
+define Package/ddns-scripts_porkbun.com-v3/prerm
+	#!/bin/sh
+	[ -z "$${IPKG_INSTROOT}" ] && /etc/init.d/ddns stop >/dev/null 2>&1
+	/bin/sed -i '/porkbun\.com-v3/d' $${IPKG_INSTROOT}/etc/ddns/services >/dev/null 2>&1
+	/bin/sed -i '/porkbun\.com-v3/d' $${IPKG_INSTROOT}/etc/ddns/services_ipv6 >/dev/null 2>&1
+	exit 0
+endef
+
+###### *************************************************************************
+define Package/ddns-scripts_gandi.net-v2
+    $(call Package/ddns-scripts/Default)
+    TITLE:=Gandi LiveDNS API v5 with PAT (require cURL)
+    DEPENDS:=ddns-scripts +curl
+endef
+define Package/ddns-scripts_gandi.net-v2/description
+    Dynamic DNS Client scripts extension for Gandi LiveDNS API v5 (require/install cURL)
+endef
+define Package/ddns-scripts_gandi.net-v2/preinst
+	#!/bin/sh
+	[ -z "$${IPKG_INSTROOT}" ] && /etc/init.d/ddns stop >/dev/null 2>&1
+	exit 0
+endef
+define Package/ddns-scripts_gandi.net-v2/install
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/files/ddns.defaults $(1)/etc/uci-defaults/ddns_gandi.net-v2
+	$(INSTALL_DIR) $(1)/usr/lib/ddns
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/files/update_gandi_net_v2.sh $(1)/usr/lib/ddns
+endef
+define Package/ddns-scripts_gandi.net-v2/postinst
+	#!/bin/sh
+	/bin/sed -i '/gandi\.net-v2/d' $${IPKG_INSTROOT}/etc/ddns/services >/dev/null 2>&1
+	/bin/sed -i '/gandi\.net-v2/d' $${IPKG_INSTROOT}/etc/ddns/services_ipv6 >/dev/null 2>&1
+	printf "%s\\t%s\\n" '"gandi.net-v2"' '"update_gandi_net_v2.sh"' >> $${IPKG_INSTROOT}/etc/ddns/services
+	printf "%s\\t%s\\n" '"gandi.net-v2"' '"update_gandi_net_v2.sh"' >> $${IPKG_INSTROOT}/etc/ddns/services_ipv6
+	[ -z "$${IPKG_INSTROOT}" ] && {
+		[ -x /etc/uci-defaults/ddns_gandi.net-v2 ] && \
+			/etc/uci-defaults/ddns_gandi.net-v2 && \
+				rm -f /etc/uci-defaults/ddns_gandi.net-v2 >/dev/null 2>&1
+		/etc/init.d/ddns enabled && \
+			/etc/init.d/ddns start >/dev/null 2>&1
+	}
+	exit 0
+endef
+define Package/ddns-scripts_gandi.net-v2/prerm
+	#!/bin/sh
+	[ -z "$${IPKG_INSTROOT}" ] && /etc/init.d/ddns stop >/dev/null 2>&1
+	/bin/sed -i '/gandi\.net-v2/d' $${IPKG_INSTROOT}/etc/ddns/services >/dev/null 2>&1
+	/bin/sed -i '/gandi\.net-v2/d' $${IPKG_INSTROOT}/etc/ddns/services_ipv6 >/dev/null 2>&1
+	exit 0
 endef
 
 ###### *************************************************************************
 $(eval $(call BuildPackage,ddns-scripts))
+$(eval $(call BuildPackage,ddns-scripts_digitalocean.com-v2))
+$(eval $(call BuildPackage,ddns-scripts_porkbun.com-v3))
+$(eval $(call BuildPackage,ddns-scripts_gandi.net-v2))
 $(eval $(call BuildPackage,ddns-scripts_cloudflare))
 $(eval $(call BuildPackage,ddns-scripts_cloudflare.com-v4))
 $(eval $(call BuildPackage,ddns-scripts_godaddy.com-v1))
