@@ -1,0 +1,54 @@
+--- a/networking/udhcp/d6_dhcpc.c
++++ b/networking/udhcp/d6_dhcpc.c
+@@ -748,7 +748,7 @@ static NOINLINE int d6_recv_raw_packet(s
+ 		return bytes; /* returns -1 */
+ 	}
+ 
+-	if (bytes < (int) (sizeof(packet.ip6) + sizeof(packet.udp))) {
++	if (bytes < (int)sizeof(packet.ip6)) {
+ 		log1("packet is too short, ignoring");
+ 		return -2;
+ 	}
+@@ -762,6 +762,14 @@ static NOINLINE int d6_recv_raw_packet(s
+ 	/* ignore any extra garbage bytes */
+ 	bytes = sizeof(packet.ip6) + ntohs(packet.ip6.ip6_plen);
+ 
++	if (bytes < (int)(
++			sizeof(packet.ip6) + sizeof(packet.udp)
++			+ offsetof(struct d6_packet, d6_options)
++	)) {
++		log1("packet is too short, ignoring");
++		return -2;
++	}
++
+ 	/* make sure its the right packet for us, and that it passes sanity checks */
+ 	if (packet.ip6.ip6_nxt != IPPROTO_UDP
+ 	 || (packet.ip6.ip6_vfc >> 4) != 6
+--- a/networking/udhcp/dhcpc.c
++++ b/networking/udhcp/dhcpc.c
+@@ -900,7 +900,7 @@ static NOINLINE int udhcp_recv_raw_packe
+ 		break;
+ 	}
+ 
+-	if (bytes < (int) (sizeof(packet.ip) + sizeof(packet.udp))) {
++	if (bytes < (int)sizeof(packet.ip)) {
+ 		log1("packet is too short, ignoring");
+ 		return -2;
+ 	}
+@@ -914,6 +914,16 @@ static NOINLINE int udhcp_recv_raw_packe
+ 	/* ignore any extra garbage bytes */
+ 	bytes = ntohs(packet.ip.tot_len);
+ 
++	if (bytes < (int)(
++			sizeof(packet.ip) + sizeof(packet.udp)
++			+ offsetof(struct dhcp_packet, options)
++			/* DHCP requires option 255 is always present, IOW: at least one byte in options[]: */
++			+ 1
++	)) {
++		log1("packet is too short, ignoring");
++		return -2;
++	}
++
+ 	/* make sure its the right packet for us, and that it passes sanity checks */
+ 	if (packet.ip.protocol != IPPROTO_UDP
+ 	 || packet.ip.version != IPVERSION
