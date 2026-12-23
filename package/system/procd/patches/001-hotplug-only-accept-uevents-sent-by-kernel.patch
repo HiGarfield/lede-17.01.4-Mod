@@ -1,0 +1,29 @@
+--- a/plug/hotplug.c
++++ b/plug/hotplug.c
+@@ -577,13 +577,25 @@ static void hotplug_handler_debug(struct
+ 
+ static void hotplug_handler(struct uloop_fd *u, unsigned int ev)
+ {
++	struct sockaddr_nl nls = {};
++	socklen_t nlslen = sizeof(nls);
+ 	int i = 0;
+ 	static char buf[4096];
+-	int len = recv(u->fd, buf, sizeof(buf) - 1, MSG_DONTWAIT);
++	int len = recvfrom(u->fd, buf, sizeof(buf) - 1, MSG_DONTWAIT,
++			   (struct sockaddr *)&nls, &nlslen);
+ 	void *index;
+ 	if (len < 1)
+ 		return;
+ 
++	/*
++	 * Any process with CAP_NET_ADMIN can send messages to the uevent
++	 * multicast group. Only trust the kernel, which uses port id 0.
++	 */
++	if (nlslen != sizeof(nls) || nls.nl_pid != 0) {
++		DEBUG(2, "Ignoring uevent from port id %u\n", nls.nl_pid);
++		return;
++	}
++
+ 	buf[len] = '\0';
+ 
+ 	blob_buf_init(&b, 0);
