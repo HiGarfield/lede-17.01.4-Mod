@@ -1,0 +1,118 @@
+--- a/cache.c
++++ b/cache.c
+@@ -40,6 +40,27 @@
+ #include "dns.h"
+ #include "interface.h"
+ 
++/*
++ * mDNS answers are unsolicited and unauthenticated, so any host on the
++ * local segment can spray responses for an unbounded number of unique
++ * names. Without these limits the cache grows without bound: every
++ * record/service is kept until its TTL expires, and an attacker is free
++ * to pick an arbitrarily large TTL, which defeats the TTL-only GC. A
++ * sustained flood then exhausts the heap and crashes (or OOMs) the
++ * daemon.
++ *
++ * CACHE_TTL_MAX clamps the stored TTL so the GC keeps reclaiming hostile
++ * records (RFC 6762 recommends 75 minutes for shared records), and
++ * cache_entries_max bounds the number of cached records and services so
++ * memory stays bounded even while a flood is ongoing. The limit defaults
++ * to CACHE_ENTRIES_MAX and can be overridden with the -c command line
++ * option.
++ */
++#define CACHE_TTL_MAX		(75 * 60)
++#define CACHE_ENTRIES_MAX	2048
++
++int cache_entries_max = CACHE_ENTRIES_MAX;
++
+ static struct uloop_timeout cache_gc;
+ struct avl_tree services;
+ 
+@@ -171,9 +192,14 @@ cache_service(struct interface *iface, c
+ 			return s;
+ 		}
+ 
++	if (services.count >= (unsigned int)cache_entries_max)
++		return NULL;
++
+ 	s = calloc_a(sizeof(*s),
+ 		&entry_buf, strlen(entry) + 1,
+ 		&host_buf, hlen ? hlen + 1 : 0);
++	if (!s)
++		return NULL;
+ 
+ 	s->avl.key = s->entry = strcpy(entry_buf, entry);
+ 	s->time = monotonic_time();
+@@ -266,6 +292,14 @@ void cache_answer(struct interface *ifac
+ 
+ 	nlen = strlen(name);
+ 
++	/*
++	 * A TTL of 0 is a "goodbye" and is handled below; clamp any other
++	 * value so a hostile, very large TTL cannot keep a record alive
++	 * indefinitely and defeat the GC.
++	 */
++	if (a->ttl > CACHE_TTL_MAX)
++		a->ttl = CACHE_TTL_MAX;
++
+ 	switch (a->type) {
+ 	case TYPE_PTR:
+ 		if (a->rdlength < 2)
+@@ -359,10 +393,17 @@ void cache_answer(struct interface *ifac
+ 	if (!a->ttl)
+ 		return;
+ 
++	if (records.count >= (unsigned int)cache_entries_max) {
++		DBG(1, "Cache full, dropping %s %s\n", dns_type_string(a->type), name);
++		return;
++	}
++
+ 	r = calloc_a(sizeof(*r),
+ 		&name_buf, strlen(name) + 1,
+ 		&txt_ptr, tlen,
+ 		&rdata_ptr, dlen);
++	if (!r)
++		return;
+ 
+ 	r->avl.key = r->record = strcpy(name_buf, name);
+ 	r->type = a->type;
+--- a/cache.h
++++ b/cache.h
+@@ -50,6 +50,7 @@ struct cache_record {
+ 
+ extern struct avl_tree services;
+ extern struct avl_tree records;
++extern int cache_entries_max;
+ 
+ int cache_init(void);
+ void cache_update(void);
+--- a/main.c
++++ b/main.c
+@@ -49,11 +49,11 @@ signal_shutdown(int signal)
+ int
+ main(int argc, char **argv)
+ {
+-	int ch, ttl;
++	int ch, ttl, max;
+ 
+ 	uloop_init();
+ 
+-	while ((ch = getopt(argc, argv, "t:i:d46n")) != -1) {
++	while ((ch = getopt(argc, argv, "t:i:d46nc:")) != -1) {
+ 		switch (ch) {
+ 		case 't':
+ 			ttl = atoi(optarg);
+@@ -62,6 +62,13 @@ main(int argc, char **argv)
+ 			else
+ 				fprintf(stderr, "invalid ttl\n");
+ 			break;
++		case 'c':
++			max = atoi(optarg);
++			if (max > 0)
++				cache_entries_max = max;
++			else
++				fprintf(stderr, "invalid cache size\n");
++			break;
+ 		case 'd':
+ 			debug++;
+ 			break;
