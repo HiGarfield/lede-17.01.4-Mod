@@ -1,0 +1,14 @@
+--- a/src/config.c
++++ b/src/config.c
+@@ -959,6 +959,11 @@ static int parse_dnr_str(char *str, stru
+ 					goto err;
+ 				}
+ 
++				if (svc_val_len >= DNR_SVC_MAX) {
++					error("Too many keys for SvcParam 'mandatory'");
++					goto err;
++				}
++
+ 				mkeys[svc_val_len++] = ntohs(mkey);
+ 			}
+ 
