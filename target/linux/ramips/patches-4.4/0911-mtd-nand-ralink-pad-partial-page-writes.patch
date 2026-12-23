@@ -1,0 +1,24 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: ralink: pad partial page writes with 0xff
+
+nand_do_write_ops() copies data into the persistent ra->buffers page
+buffer without clearing the rest of the page.  For a write that does
+not cover a full page (unaligned offset or shorter than pagesize), the
+untouched bytes still contain data from a previous page and are
+programmed into the NAND page as well.
+
+Fill the buffer with 0xff before copying partial page data, matching
+the read-modify behavior of the generic NAND core (memset(databuf,
+0xff, writesize) before copying partial pages).
+---
+--- a/drivers/mtd/maps/ralink_nand.c
++++ b/drivers/mtd/maps/ralink_nand.c
+@@ -1599,6 +1599,8 @@
+ 		offs = addr & pagemask;
+ 		len = min_t(size_t, datalen, pagesize - offs);
+ 		if (data && len > 0) {
++			if (offs || len < pagesize)
++				memset(ra->buffers, 0xff, pagesize);
+ 			memcpy(ra->buffers + offs, data, len);	// we can not sure ops->buf wether is DMA-able.
+ 
+ 			data += len;
