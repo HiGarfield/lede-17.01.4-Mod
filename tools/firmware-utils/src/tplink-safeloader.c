@@ -492,7 +492,7 @@ static struct device_info boards[] = {
 			{"factory-boot", 0x00000, 0x20000},
 			{"fs-uboot", 0x20000, 0x20000},
 			{"os-image", 0x40000, 0x180000},
-			{"file-system", 0x1c0000, 0xd40000},
+			{"file-system", 0x1c0000, 0xd80000},
 			{"default-mac", 0xf40000, 0x00200},
 			{"pin", 0xf40200, 0x00200},
 			{"device-id", 0xf40400, 0x00100},

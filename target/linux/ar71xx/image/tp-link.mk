@@ -260,8 +260,8 @@ define Device/archer-a7-v5
     DEVICE_PROFILE := ARCHERA7V5
     TPLINK_BOARD_NAME := ARCHER-A7-V5
     SUPPORTED_DEVICES += archer-a7-v5
-    MTDPARTS := spi0.0:128k(factory-boot)ro,128k(fs-uboot)ro,1536k(os-image),13568k(file-system),128k@0xf40000(info)ro,320k(config)ro,64k(certificate)ro,64k(partition-table)ro,128k(log)ro,64k(art)ro,15104k@0x40000(firmware)
-    IMAGE_SIZE := 15104k
+    MTDPARTS := spi0.0:128k(factory-boot)ro,128k(fs-uboot)ro,1536k(os-image),13824k(file-system),128k@0xf40000(info)ro,320k(config)ro,64k(certificate)ro,64k(partition-table)ro,128k(log)ro,64k(art)ro,15360k@0x40000(firmware)
+    IMAGE_SIZE := 15360k
     KERNEL := kernel-bin | patch-cmdline | lzma | uImage lzma
     KERNEL_INITRAMFS := kernel-bin | patch-cmdline | lzma | uImage lzma
     IMAGES := sysupgrade.bin factory.bin
