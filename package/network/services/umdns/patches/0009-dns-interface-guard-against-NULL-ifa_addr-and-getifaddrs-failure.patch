@@ -1,0 +1,37 @@
+--- a/dns.c
++++ b/dns.c
+@@ -189,12 +189,15 @@ dns_reply_a(struct interface *iface, str
+ 	struct sockaddr_in *sa;
+ 	struct sockaddr_in6 *sa6;
+ 
+-	getifaddrs(&ifap);
++	if (getifaddrs(&ifap) < 0)
++		return;
+ 
+ 	dns_init_answer();
+ 	for (ifa = ifap; ifa; ifa = ifa->ifa_next) {
+ 		if (strcmp(ifa->ifa_name, iface->name))
+ 			continue;
++		if (!ifa->ifa_addr)
++			continue;
+ 		if (ifa->ifa_addr->sa_family == AF_INET) {
+ 			sa = (struct sockaddr_in *) ifa->ifa_addr;
+ 			dns_add_answer(TYPE_A, (uint8_t *) &sa->sin_addr, 4, ttl);
+--- a/interface.c
++++ b/interface.c
+@@ -590,11 +590,14 @@ int interface_add(const char *name)
+ 	struct ifaddrs *ifap, *ifa;
+ 	struct interface_addr_list addr4 = {}, addr6 = {};
+ 
+-	getifaddrs(&ifap);
++	if (getifaddrs(&ifap) < 0)
++		return 1;
+ 
+ 	for (ifa = ifap; ifa; ifa = ifa->ifa_next) {
+ 		if (strcmp(ifa->ifa_name, name))
+ 			continue;
++		if (!ifa->ifa_addr)
++			continue;
+ 		if (ifa->ifa_addr->sa_family == AF_INET) {
+ 			struct sockaddr_in *sin;
+ 
