@@ -1,0 +1,46 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: ralink: bound AUTO_OOB writes in write_oob_buf
+
+nand_write_oob_buf() accepts an ooboffs equal to the end of the OOB
+area and does not limit the AUTO_OOB size to the remaining oobavail
+bytes.  When the caller requests more than the free OOB entries cover,
+the inner loop exhausts oobfree while size is still non-zero, advances
+buf by oobsize and repeats forever, or writes past the end of the
+single-page OOB buffer.
+
+Reject offsets at or beyond the end of the region, cap the request to
+the remaining oobavail, and fail if the oobfree table cannot consume
+the whole request instead of looping or overflowing.
+---
+--- a/drivers/mtd/maps/ralink_nand.c
++++ b/drivers/mtd/maps/ralink_nand.c
+@@ -1402,7 +1402,7 @@
+ 	switch(mode) {
+ 	case MTD_OPS_PLACE_OOB:
+ 	case MTD_OPS_RAW:
+-		if (ooboffs > oobsize)
++		if (ooboffs >= oobsize)
+ 			return -1;
+ 
+ 		size = min(size, oobsize - ooboffs);
+@@ -1411,9 +1411,10 @@
+ 		break;
+ 
+ 	case MTD_OPS_AUTO_OOB:
+-		if (ooboffs > ra->oob->oobavail)
++		if (ooboffs >= ra->oob->oobavail)
+ 			return -1;
+ 
++		size = min_t(size_t, size, ra->oob->oobavail - ooboffs);
+ 		while (size) {
+ 			for(free = ra->oob->oobfree; free->length && size; free++) {
+ 				int wlen = free->length - woffs;
+@@ -1432,6 +1433,8 @@
+ 				size -= bytes;
+ 				retsize += bytes;
+ 			}
++			if (size)
++				return -1;
+ 			buf += oobsize;
+ 		}
+ 		break;
