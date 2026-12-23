@@ -1,0 +1,64 @@
+--- a/archival/libarchive/get_header_tar.c
++++ b/archival/libarchive/get_header_tar.c
+@@ -446,7 +446,11 @@ char FAST_FUNC get_header_tar(archive_ha
+ 
+ 	/* Everything up to and including last ".." component is stripped */
+ 	overlapping_strcpy(file_header->name, strip_unsafe_prefix(file_header->name));
+-//TODO: do the same for file_header->link_target?
++	if (file_header->link_target && !S_ISLNK(file_header->mode)) {
++		/* Strip unsafe components from hardlink targets too */
++		overlapping_strcpy(file_header->link_target,
++			strip_unsafe_prefix(file_header->link_target));
++	}
+ 
+ 	/* Strip trailing '/' in directories */
+ 	/* Must be done after mode is set as '/' is used to check if it's a directory */
+--- a/archival/libarchive/unsafe_prefix.c
++++ b/archival/libarchive/unsafe_prefix.c
+@@ -8,24 +8,39 @@
+ const char* FAST_FUNC strip_unsafe_prefix(const char *str)
+ {
+ 	const char *cp = str;
++
++	/* if "..": malicious, return "" */
++	/* (causes harmless errors trying to create or hardlink a file named "") */
++	if (cp[0] == '.' && cp[1] == '.' && cp[2] == '\0')
++		return cp + 2;
++
+ 	while (1) {
+-		char *cp2;
++		const char *cp2;
++
+ 		if (*cp == '/') {
+ 			cp++;
+ 			continue;
+ 		}
+-		/* We are called lots of times.
+-		 * is_prefixed_with(cp, "../") is slower than open-coding it,
+-		 * with minimal code growth (~few bytes).
+-		 */
+ 		if (cp[0] == '.' && cp[1] == '.' && cp[2] == '/') {
+ 			cp += 3;
+ 			continue;
+ 		}
+-		cp2 = strstr(cp, "/../");
++		cp2 = cp;
++ find_dotdot:
++		cp2 = strstr(cp2, "/..");
+ 		if (!cp2)
+ 			break;
+-		cp = cp2 + 4;
++		cp2 += 3;
++		if (*cp2 != '/') {
++			if (*cp2 == '\0') {
++				/* Trailing "/..": malicious, return "" */
++				return cp2;
++			}
++			/* "/..name" is not malicious, look for next "/.." */
++			goto find_dotdot;
++		}
++		/* Found "/../": malicious, advance past it */
++		cp = cp2 + 1;
+ 	}
+ 	if (cp != str) {
+ 		static smallint warned = 0;
