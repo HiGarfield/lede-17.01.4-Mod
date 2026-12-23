@@ -1,0 +1,54 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: mtk: fix legacy factory BBT bounds
+
+load_fact_bbt() allocates fact_bbt for total_block >> 2 bytes (2 bits
+per erase block), but probe always merges a hard-coded 256 bytes into
+nand_chip->bbt.  On flashes with fewer than 1024 erase blocks (for
+example a 32/64 MiB chip with 128 KiB blocks) both buffers are smaller
+than 256 bytes, so the merge reads and writes out of bounds.
+
+The scan loop also computes (total_block - FACT_BBT_BLOCK_NUM) in
+unsigned arithmetic and stores it into a signed loop variable, which
+underflows for flashes with fewer than 32 blocks.
+
+Use the real bbt_size for the merge, reject a zero-sized table, and
+clamp the scan start to block 0.
+---
+--- a/drivers/mtd/nand/mtk_nand.c
++++ b/drivers/mtd/nand/mtk_nand.c
+@@ -2023,17 +2023,22 @@
+ {
+ 	struct nand_chip *chip = mtd->priv;
+ 	int i;
++	int first_block;
+ 	u32 total_block;
+ 
+ 	total_block = 1 << (chip->chip_shift - chip->phys_erase_shift);
+ 	bbt_size = total_block >> 2;
+ 
+-	if ((!fact_bbt) && (bbt_size))
++	if (!bbt_size)
++		return -1;
++	if (!fact_bbt)
+ 		fact_bbt = (u8 *)kmalloc(bbt_size, GFP_KERNEL);
+ 	if (!fact_bbt)
+ 		return -1;
+ 
+-	for (i = total_block - 1; i >= (total_block - FACT_BBT_BLOCK_NUM); i--)
++	first_block = total_block > FACT_BBT_BLOCK_NUM ?
++		      total_block - FACT_BBT_BLOCK_NUM : 0;
++	for (i = total_block - 1; i >= first_block; i--)
+ 	{
+ 		if (read_fact_bbt(mtd, i << (chip->phys_erase_shift - chip->page_shift)) == 0)
+ 		{
+@@ -2278,8 +2283,8 @@
+ 		nand_disable_clock();
+ 		shift_on_bbt = 0;
+ 		if (load_fact_bbt(mtd) == 0) {
+-			int i;
+-			for (i = 0; i < 0x100; i++)
++			u32 i;
++			for (i = 0; i < bbt_size; i++)
+ 				nand_chip->bbt[i] |= fact_bbt[i];
+ 		}
+ 
