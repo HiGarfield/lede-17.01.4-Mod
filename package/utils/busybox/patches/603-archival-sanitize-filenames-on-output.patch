@@ -1,0 +1,47 @@
+--- a/archival/libarchive/header_list.c
++++ b/archival/libarchive/header_list.c
+@@ -8,5 +8,5 @@
+ void FAST_FUNC header_list(const file_header_t *file_header)
+ {
+ //TODO: cpio -vp DIR should output "DIR/NAME", not just "NAME" */
+-	puts(file_header->name);
++	puts(printable_string(NULL, file_header->name));
+ }
+--- a/archival/libarchive/header_verbose_list.c
++++ b/archival/libarchive/header_verbose_list.c
+@@ -39,7 +39,7 @@ void FAST_FUNC header_verbose_list(const
+ 		ptm->tm_hour,
+ 		ptm->tm_min,
+ 		ptm->tm_sec,
+-		file_header->name);
++		printable_string(NULL, file_header->name));
+ 
+ #else /* !FEATURE_TAR_UNAME_GNAME */
+ 
+@@ -56,13 +56,13 @@ void FAST_FUNC header_verbose_list(const
+ 		ptm->tm_hour,
+ 		ptm->tm_min,
+ 		ptm->tm_sec,
+-		file_header->name);
++		printable_string(NULL, file_header->name));
+ 
+ #endif /* FEATURE_TAR_UNAME_GNAME */
+ 
+ 	/* NB: GNU tar shows "->" for symlinks and "link to" for hardlinks */
+ 	if (file_header->link_target) {
+-		printf(" -> %s", file_header->link_target);
++		printf(" -> %s", printable_string(NULL, file_header->link_target));
+ 	}
+ 	bb_putchar('\n');
+ }
+--- a/archival/tar.c
++++ b/archival/tar.c
+@@ -452,7 +452,7 @@ static int writeTarHeader(struct TarBall
+ 		/* GNU "tar cvvf" prints "extended" listing a-la "ls -l" */
+ 		/* We don't have such excesses here: for us "v" == "vv" */
+ 		/* '/' is probably a GNUism */
+-		fprintf(vbFd, "%s%s\n", header_name,
++		fprintf(vbFd, "%s%s\n", printable_string(NULL, header_name),
+ 				S_ISDIR(statbuf->st_mode) ? "/" : "");
+ 	}
+ 
