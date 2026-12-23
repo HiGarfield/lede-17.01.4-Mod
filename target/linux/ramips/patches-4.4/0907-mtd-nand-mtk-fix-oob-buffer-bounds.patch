@@ -1,0 +1,74 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: mtk: fix OOB buffer bounds checks
+
+mtk_nand_read_buf() computes u4Size as min(len - u4Offset, ...) with
+unsigned arithmetic when reading from the OOB part.  If len is smaller
+than the current OOB offset this underflows and memcpy() copies up to
+sizeof(au1OOB) bytes into the caller's buffer.  The data path also
+copies len bytes without bounding them to the end of the page, and
+write_buf() has the same unsigned underflow for offsets past au1OOB.
+
+Clamp all copies to the end of the source/destination area, ignore
+negative lengths, and avoid pointer arithmetic beyond the OOB buffer.
+---
+--- a/drivers/mtd/nand/mtk_nand.c
++++ b/drivers/mtd/nand/mtk_nand.c
+@@ -1350,26 +1350,32 @@
+ 	u32 u4ColAddr = pkCMD->u4ColAddr;
+ 	u32 u4PageSize = mtd->writesize;
+ 
++	if (len <= 0)
++		return;
++
+ 	if (u4ColAddr < u4PageSize) {
+ 		if ((u4ColAddr == 0) && (len >= u4PageSize)) {
+ 			mtk_nand_exec_read_page(mtd, pkCMD->u4RowAddr, u4PageSize, buf, pkCMD->au1OOB);
+ 			if (len > u4PageSize) {
+-				u32 u4Size = min(len - u4PageSize, sizeof(pkCMD->au1OOB));
++				u32 u4Size = min_t(u32, len - u4PageSize, sizeof(pkCMD->au1OOB));
+ 				memcpy(buf + u4PageSize, pkCMD->au1OOB, u4Size);
+ 			}
+ 		} else {
++			u32 u4Size = min_t(u32, (u32)len, u4PageSize - u4ColAddr);
+ 			mtk_nand_exec_read_page(mtd, pkCMD->u4RowAddr, u4PageSize, nand->buffers->databuf, pkCMD->au1OOB);
+-			memcpy(buf, nand->buffers->databuf + u4ColAddr, len);
++			memcpy(buf, nand->buffers->databuf + u4ColAddr, u4Size);
+ 		}
+ 		pkCMD->u4OOBRowAddr = pkCMD->u4RowAddr;
+ 	} else {
+ 		u32 u4Offset = u4ColAddr - u4PageSize;
+-		u32 u4Size = min(len - u4Offset, sizeof(pkCMD->au1OOB));
+ 		if (pkCMD->u4OOBRowAddr != pkCMD->u4RowAddr) {
+ 			mtk_nand_exec_read_page(mtd, pkCMD->u4RowAddr, u4PageSize, nand->buffers->databuf, pkCMD->au1OOB);
+ 			pkCMD->u4OOBRowAddr = pkCMD->u4RowAddr;
+ 		}
+-		memcpy(buf, pkCMD->au1OOB + u4Offset, u4Size);
++		if (u4Offset < sizeof(pkCMD->au1OOB)) {
++			u32 u4Size = min_t(u32, (u32)len, sizeof(pkCMD->au1OOB) - u4Offset);
++			memcpy(buf, pkCMD->au1OOB + u4Offset, u4Size);
++		}
+ 	}
+ 	pkCMD->u4ColAddr += len;
+ }
+@@ -1382,12 +1388,17 @@
+ 	u32 u4PageSize = mtd->writesize;
+ 	int i4Size, i;
+ 
++	if (len <= 0)
++		return;
++
+ 	if (u4ColAddr >= u4PageSize) {
+ 		u32 u4Offset = u4ColAddr - u4PageSize;
+-		u8 *pOOB = pkCMD->au1OOB + u4Offset;
+-		i4Size = min(len, (int)(sizeof(pkCMD->au1OOB) - u4Offset));
+-		for (i = 0; i < i4Size; i++) {
+-			pOOB[i] &= buf[i];
++		if (u4Offset < sizeof(pkCMD->au1OOB)) {
++			u8 *pOOB = pkCMD->au1OOB + u4Offset;
++			i4Size = min_t(u32, (u32)len, sizeof(pkCMD->au1OOB) - u4Offset);
++			for (i = 0; i < i4Size; i++) {
++				pOOB[i] &= buf[i];
++			}
+ 		}
+ 	} else {
+ 		pkCMD->pDataBuf = (u8 *) buf;
