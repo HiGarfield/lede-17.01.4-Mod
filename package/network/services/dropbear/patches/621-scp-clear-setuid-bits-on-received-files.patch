@@ -1,0 +1,23 @@
+--- a/scp.c
++++ b/scp.c
+@@ -861,8 +861,10 @@ sink(int argc, char **argv, const char *
+ 
+ 	setimes = targisdir = 0;
+ 	mask = umask(0);
+-	if (!pflag)
++	if (!pflag) {
++		mask |= 07000;
+ 		(void) umask(mask);
++	}
+ 	if (argc != 1) {
+ 		run_err("ambiguous target");
+ 		exit(1);
+@@ -958,6 +960,8 @@ sink(int argc, char **argv, const char *
+ 				SCREWUP("bad mode");
+ 			mode = (mode << 3) | (*cp - '0');
+ 		}
++		if (!pflag)
++			mode &= ~mask;
+ 		if (*cp++ != ' ')
+ 			SCREWUP("mode not delimited");
+ 
