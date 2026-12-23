@@ -1,0 +1,64 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: ralink: fix OOB-only write path
+
+The OOB-only branch of nand_do_write_ops() derives the buffer length
+from ooblen and oobavail instead of the real OOB size.  A request of
+16 bytes on a 2048-byte page computes 32 bytes, and a 64-byte request
+computes 384 bytes; nfc_write_oob() then reads past ra->buffers and
+programs that many bytes to the OOB area.  The same branch also skips
+the write entirely when ooblen is exactly 8 and still reports all
+bytes as written, and ignores errors from nfc_read_oob()/nfc_write_oob()
+and nand_write_oob_buf().
+
+Validate that the request fits in one OOB area for the selected mode,
+always program a full OOB area from the staging buffer, check the
+return values, and stop special-casing ooblen == 8.
+---
+--- a/drivers/mtd/maps/ralink_nand.c
++++ b/drivers/mtd/maps/ralink_nand.c
+@@ -1537,7 +1537,17 @@
+ 	
+ 	// oob sequential (burst) write
+ 	if (datalen == 0 && ooblen) {
+-		int len = ((ooblen + ops->ooboffs) + (ra->oob->oobavail - 1)) / ra->oob->oobavail * oobsize;
++		u32 max_oob;
++
++		if (!oob)
++			return -EINVAL;
++		if (ops->ooboffs > oobsize)
++			return -EINVAL;
++		max_oob = (ops->mode == MTD_OPS_AUTO_OOB) ?
++			  ra->oob->oobavail : oobsize;
++		if (ops->ooboffs > max_oob ||
++		    ooblen > max_oob - ops->ooboffs)
++			return -EINVAL;
+ 
+ 		/* select chip, and check if it is write protected */
+ 		if (nfc_enable_chip(ra, addr, 0))
+@@ -1545,18 +1555,18 @@
+ 
+ 		//FIXME, need sanity check of block boundary
+ 		page = (int)((to & ((1<<ra->chip_shift)-1)) >> ra->page_shift); //chip boundary
+-		memset(ra->buffers, 0x0ff, pagesize);
++		memset(ra->buffers, 0xff, pagesize);
+ 		//fixme, should we reserve the original content?
+ 		if (ops->mode == MTD_OPS_AUTO_OOB) {
+-			nfc_read_oob(ra, page, 0, ra->buffers, len, FLAG_NONE);
++			if (nfc_read_oob(ra, page, 0, ra->buffers, oobsize, FLAG_NONE))
++				return -EIO;
+ 		}
+ 		//prepare buffers
+-		if (ooblen != 8)
+-		{
+-			nand_write_oob_buf(ra, ra->buffers, oob, ooblen, ops->mode, ops->ooboffs);
+-			// write out buffer to chip
+-			nfc_write_oob(ra, page, 0, ra->buffers, len, FLAG_USE_GDMA);
+-		}
++		if (nand_write_oob_buf(ra, ra->buffers, oob, ooblen, ops->mode, ops->ooboffs) < 0)
++			return -EINVAL;
++		// write out buffer to chip
++		if (nfc_write_oob(ra, page, 0, ra->buffers, oobsize, FLAG_USE_GDMA))
++			return -EIO;
+ 
+ 		ops->oobretlen = ooblen;
+ 		ooblen = 0;
