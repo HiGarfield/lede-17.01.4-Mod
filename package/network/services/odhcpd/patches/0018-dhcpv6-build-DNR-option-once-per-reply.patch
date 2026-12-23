@@ -1,0 +1,12 @@
+--- a/src/dhcpv6.c
++++ b/src/dhcpv6.c
+@@ -567,6 +567,9 @@ static void handle_client_request(void *
+ 			break;
+ 
+ 		case DHCPV6_OPT_DNR:
++			if (dnrs)
++				break;
++
+ 			for (size_t i = 0; i < iface->dnr_cnt; i++) {
+ 				struct dnr_options *dnr = &iface->dnr[i];
+ 
