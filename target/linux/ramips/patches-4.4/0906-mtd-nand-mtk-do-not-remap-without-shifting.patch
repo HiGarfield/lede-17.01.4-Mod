@@ -1,0 +1,64 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: mtk: do not remap failed writes without shifting
+
+Patch 0041 disables the driver's transparent bad block shifting
+(shift_on_bbt = 0), but the non-BMT write failure paths still call
+write_next_on_fail() in mtk_nand_write_page() and remap the block in
+mtk_nand_write_oob().  The old block is marked bad and the data is
+migrated to the next block, yet the write returns success and all
+subsequent reads use the unshifted logical block address, so the
+migrated data is lost and the failed block may be handed out again.
+
+When shift_on_bbt is disabled, mark the block bad and return -EIO so
+the upper layer (UBI/UBIFS) can retire the block and retry.  Also
+return negative error codes instead of positive NAND_STATUS_FAIL from
+these write paths so the MTD core does not confuse them with bitflip
+counts.
+---
+--- a/drivers/mtd/nand/mtk_nand.c
++++ b/drivers/mtd/nand/mtk_nand.c
+@@ -1127,9 +1127,9 @@
+ 	if (shift_on_bbt) {
+ 		mapped_block = block_remap(mtd, block);
+ 		if (mapped_block == -1)
+-			return NAND_STATUS_FAIL;
++			return -EIO;
+ 		if (nand_bbt_get(mtd, mapped_block << (chip->phys_erase_shift - chip->page_shift)) != 0x0)
+-			return NAND_STATUS_FAIL;
++			return -EIO;
+ 	}
+ #endif
+ 	do {
+@@ -1144,6 +1144,11 @@
+ 				return -EIO;
+ 			}
+ #else
++			if (!shift_on_bbt) {
++				nand_bbt_set(mtd, page_in_block + mapped_block * page_per_block, 0x3);
++				mtk_nand_block_markbad_hw(mtd, (page_in_block + mapped_block * page_per_block) << chip->page_shift);
++				return -EIO;
++			}
+ 			{
+ 				int new_blk;
+ 				nand_bbt_set(mtd, page_in_block + mapped_block * page_per_block, 0x3);
+@@ -1692,9 +1697,9 @@
+ 	{
+ 		mapped_block = block_remap(mtd, block);
+ 		if (mapped_block == -1)
+-			return NAND_STATUS_FAIL;
++			return -EIO;
+ 		if (nand_bbt_get(mtd, mapped_block << (chip->phys_erase_shift - chip->page_shift)) != 0x0)
+-			return NAND_STATUS_FAIL;
++			return -EIO;
+ 	}
+ #endif
+ 	do {
+@@ -1720,7 +1725,7 @@
+ 				if (nand_bbt_get(mtd, mapped_block << (chip->phys_erase_shift - chip->page_shift)) != 0x0)
+ 					return NAND_STATUS_FAIL;
+ 			} else {
+-				return NAND_STATUS_FAIL;
++				return -EIO;
+ 			}
+ #endif
+ 		} else
