@@ -1,0 +1,33 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: ralink: lock block_isbad operation
+
+ramtd_nand_block_isbad() calls nand_block_checkbad() without taking the
+controller mutex.  When the block tag is not yet cached, it issues a
+NAND OOB read and updates the software BBT while another operation may
+be driving the NFC, corrupting the controller state.
+
+Take the controller mutex around the check and propagate lock errors.
+---
+--- a/drivers/mtd/maps/ralink_nand.c
++++ b/drivers/mtd/maps/ralink_nand.c
+@@ -1852,10 +1852,19 @@
+ static int
+ ramtd_nand_block_isbad(struct mtd_info *mtd, loff_t offs)
+ {
++	struct ra_nand_chip *ra = mtd->priv;
++	int ret;
++
+ 	if (offs > mtd->size)
+ 		return -EINVAL;
+ 
+-	return nand_block_checkbad((struct ra_nand_chip *)mtd->priv, offs);
++	ret = nand_get_device(ra, FL_READING);
++	if (ret)
++		return ret;
++	ret = nand_block_checkbad(ra, offs);
++	nand_release_device(ra);
++
++	return ret;
+ }
+ 
+ static int
