@@ -1,0 +1,32 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: ralink: unregister MTD device on remove
+
+mtk_nand_remove() frees the allocation containing ra_nand_chip and its
+embedded struct mtd_info, but it never unregisters the MTD device.  The
+removal comment was left disabled, leaving /dev/mtd and sysfs entries
+pointing into freed memory, which causes use-after-free when the
+device is unbound or the module is unloaded.
+
+Unregister the MTD device before releasing the allocation and clear the
+global pointer first.
+---
+--- a/drivers/mtd/maps/ralink_nand.c
++++ b/drivers/mtd/maps/ralink_nand.c
+@@ -2138,12 +2138,13 @@
+ mtk_nand_remove(struct platform_device *pdev)
+ {
+ 	struct ra_nand_chip *ra;
++	struct mtd_info *mtd = ranfc_mtd;
+ 
+-	if (ranfc_mtd) {
+-		ra = (struct ra_nand_chip  *)ranfc_mtd->priv;
++	if (mtd) {
++		ra = (struct ra_nand_chip *)mtd->priv;
+ 
+-		/* Deregister partitions */
+-		//del_mtd_partitions(ranfc_mtd);
++		mtd_device_unregister(mtd);
++		ranfc_mtd = NULL;
+ 		kfree(ra);
+ 	}
+ 	return 0;
