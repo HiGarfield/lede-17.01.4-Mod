@@ -1,0 +1,11 @@
+--- a/service.c
++++ b/service.c
+@@ -98,6 +98,8 @@ service_add_srv(struct service *s, int t
+ 	if (len <= sizeof(*sd))
+ 		return;
+ 
++	sd->priority = 0;
++	sd->weight = 0;
+ 	sd->port = cpu_to_be16(s->port);
+ 	dns_add_answer(TYPE_SRV, mdns_buf, len, ttl);
+ }
