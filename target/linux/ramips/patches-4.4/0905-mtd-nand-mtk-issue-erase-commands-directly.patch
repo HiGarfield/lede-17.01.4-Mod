@@ -1,0 +1,25 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: mtk: issue erase commands directly in erase helper
+
+mtk_nand_erase_hw() calls chip->erase() (the generic single_erase())
+and then calls chip->waitfunc() a second time.  The status returned by
+the first wait is discarded and a second STATUS command is issued when
+no program/erase operation is pending.
+
+Use chip->cmdfunc() to send NAND_CMD_ERASE1 and NAND_CMD_ERASE2 and
+return the result of a single waitfunc() call, as done upstream in
+commit f95a4aa565 ("ramips: clean up the mt7621 nand flash driver
+hacks...").
+---
+--- a/drivers/mtd/nand/mtk_nand.c
++++ b/drivers/mtd/nand/mtk_nand.c
+@@ -1448,7 +1448,8 @@
+ {
+ 	struct nand_chip *chip = (struct nand_chip *)mtd->priv;
+ 
+-	chip->erase(mtd, page);
++	chip->cmdfunc(mtd, NAND_CMD_ERASE1, -1, page);
++	chip->cmdfunc(mtd, NAND_CMD_ERASE2, -1, -1);
+ 
+ 	return chip->waitfunc(mtd, chip);
+ }
