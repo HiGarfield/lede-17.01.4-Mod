@@ -1,0 +1,65 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: mtk: fix nand_get_device usage
+
+The driver declares nand_get_device() with the old vendor prototype
+(struct nand_chip *chip, struct mtd_info *mtd, int new_state), while
+the Linux 4.4 NAND core implements nand_get_device(struct mtd_info *mtd,
+int new_state).  Calls from mtk_nand_block_bad() and
+mtk_nand_block_markbad() therefore pass the wrong arguments on the
+MIPS ABI, and the core function dereferences a bogus pointer.
+
+In addition, nand_do_block_markbad_lowlevel() already holds the NAND
+device lock when invoking chip->block_markbad, so taking the lock
+again inside mtk_nand_block_markbad() is both redundant and unsafe.
+
+Fix the prototype, use the core calling convention in
+mtk_nand_block_bad(), drop the nested locking in
+mtk_nand_block_markbad(), and return -EIO on remap failure instead of
+NAND_STATUS_FAIL, which is a positive value that can be mistaken for
+a bitflip count by the MTD core.
+---
+diff --git a/drivers/mtd/nand/mtk_nand.c b/drivers/mtd/nand/mtk_nand.c
+--- a/drivers/mtd/nand/mtk_nand.c
++++ b/drivers/mtd/nand/mtk_nand.c
+@@ -99,7 +99,7 @@
+ static u8 local_buffer[4096 + 512];
+ 
+ extern void nand_release_device(struct mtd_info *mtd);
+-extern int nand_get_device(struct nand_chip *chip, struct mtd_info *mtd, int new_state);
++extern int nand_get_device(struct mtd_info *mtd, int new_state);
+ 
+ #if defined(MTK_NAND_BMT)
+ static bmt_struct *g_bmt;
+@@ -1728,8 +1728,6 @@
+ 	int ret;
+ 	int mapped_block = block;
+ 
+-	nand_get_device(chip, mtd, FL_WRITING);
+-
+ #if defined(MTK_NAND_BMT)    
+ 	mapped_block = get_mapping_block_index(block);
+ 	ret = mtk_nand_block_markbad_hw(mtd, mapped_block << chip->phys_erase_shift);
+@@ -1738,13 +1736,11 @@
+ 		mapped_block = block_remap(mtd, block);
+ 		if (mapped_block == -1) {
+ 			printk("NAND mark bad failed\n");
+-			nand_release_device(mtd);
+-			return NAND_STATUS_FAIL;
++			return -EIO;
+ 		}
+ 	}
+ 	ret = mtk_nand_block_markbad_hw(mtd, mapped_block << chip->phys_erase_shift);
+ #endif
+-	nand_release_device(mtd);
+ 
+ 	return ret;
+ }
+@@ -1842,7 +1838,7 @@
+ 
+ 	if (getchip) {
+ 		chipnr = (int)(ofs >> chip->chip_shift);
+-		nand_get_device(chip, mtd, FL_READING);
++		nand_get_device(mtd, FL_READING);
+ 		/* Select the NAND device */
+ 		chip->select_chip(mtd, chipnr);
+ 	}
