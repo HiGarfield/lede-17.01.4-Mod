@@ -1,0 +1,11 @@
+--- a/wpa_supplicant/mesh_rsn.c
++++ b/wpa_supplicant/mesh_rsn.c
+@@ -665,7 +665,7 @@ int mesh_rsn_process_ampe(struct wpa_sup
+ 		return -1;
+ 	}
+ 
+-	if (!elems->mic || elems->mic_len < AES_BLOCK_SIZE) {
++	if (!elems->mic || elems->mic_len != AES_BLOCK_SIZE) {
+ 		wpa_msg(wpa_s, MSG_DEBUG, "Mesh RSN: missing mic ie");
+ 		return -1;
+ 	}
