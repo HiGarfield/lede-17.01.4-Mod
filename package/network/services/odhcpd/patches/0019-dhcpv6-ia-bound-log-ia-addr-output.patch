@@ -1,0 +1,39 @@
+--- a/src/dhcpv6-ia.c
++++ b/src/dhcpv6-ia.c
+@@ -821,6 +821,7 @@ static size_t build_ia(uint8_t *buf, siz
+ struct log_ctxt {
+ 	char *buf;
+ 	int buf_len;
++	/* if full, buf_idx will point to the last valid memory in buf */
+ 	int buf_idx;
+ };
+ 
+@@ -829,10 +830,26 @@ static void dhcpv6_log_ia_addr(_unused s
+ {
+ 	struct log_ctxt *ctxt = (struct log_ctxt *)arg;
+ 	char addrbuf[INET6_ADDRSTRLEN];
++	int ret;
++
++	/* Log buffer full */
++	if (ctxt->buf_idx >= ctxt->buf_len - 1)
++		return;
+ 
+ 	inet_ntop(AF_INET6, addr, addrbuf, sizeof(addrbuf));
+-	ctxt->buf_idx += snprintf(ctxt->buf + ctxt->buf_idx, ctxt->buf_len - ctxt->buf_idx,
+-					"%s/%d ", addrbuf, prefix);
++	ret = snprintf(ctxt->buf + ctxt->buf_idx,
++		       ctxt->buf_len - ctxt->buf_idx,
++		       "%s/%d ", addrbuf, prefix);
++
++	if (ret < 0) {
++		ctxt->buf_idx = ctxt->buf_len - 1;
++		return;
++	}
++
++	if (ret + ctxt->buf_idx < ctxt->buf_len - 1)
++		ctxt->buf_idx += ret;
++	else
++		ctxt->buf_idx = ctxt->buf_len - 1;
+ }
+ 
+ static void dhcpv6_log(uint8_t msgtype, struct interface *iface, time_t now,
