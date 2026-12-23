@@ -1,0 +1,26 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: ralink: do not clobber the bad block marker on write
+
+nfc_write_page() unconditionally sets oob[badblockpos] to 0xff before
+programming a page.  nand_block_markbad() writes the bad block marker
+into the page buffer and then calls nfc_write_page(), so the marker is
+overwritten with 0xff again and is never programmed into flash.
+
+As a result, a block marked bad through mtd_block_markbad() or UBI
+looks good after a reboot when the bad block table is rescanned, and
+can be erased and written again.
+
+Leave the OOB data prepared by the caller untouched.  Normal page
+writes already carry 0xff in the marker position through the OOB
+buffer read from the erased page.
+---
+--- a/drivers/mtd/maps/ralink_nand.c
++++ b/drivers/mtd/maps/ralink_nand.c
+@@ -1027,7 +1027,6 @@
+ 	use_gdma = flags & FLAG_USE_GDMA;
+ 	ecc_en = flags & FLAG_ECC_EN;
+ 
+-	oob[ra->badblockpos] = 0xff;	//tag as good block.
+ 	ra->buffers_page = -1; //cached
+ 
+ 	page = page & (CFG_CHIPSIZE-1); //chip boundary
