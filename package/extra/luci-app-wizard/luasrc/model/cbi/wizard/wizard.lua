@@ -14,7 +14,7 @@ local wifi_ifaces = {}
 uci:foreach("wireless", "wifi-iface",
 	function(s)
 		if s.mode == "ap" then
-			wifi_ifaces[#wifi_ifaces + 1] = s[".name"]
+			wifi_ifaces[#wifi_ifaces + 1] = s
 		end
 	end)
 
@@ -104,24 +104,44 @@ end
 -- Wireless
 --
 
-local wifi_ssid, wifi_key
+local wifi_fields = {}
 
 if has_wifi then
-	local wl = m:section(SimpleSection, translate("Wireless Settings"),
-		translate("Set the router's wireless name and password. For more advanced settings, please go to the Network-Wireless page."))
+	for i, iface in ipairs(wifi_ifaces) do
+		local iface_name = iface[".name"]
+		local label = iface_name
+		local device = iface.device or iface.ifname
 
-	wifi_ssid = wl:option(Value, "wifi_ssid",
-		translate("<abbr title=\"Extended Service Set Identifier\">Wireless Name (ESSID)</abbr>"))
-	wifi_ssid.datatype = "maxlength(32)"
-	function wifi_ssid.cfgvalue(self, section)
-		return uci:get("wireless", wifi_ifaces[1], "ssid")
-	end
+		if device and #device > 0 then
+			label = label .. " (" .. device .. ")"
+		end
 
-	wifi_key = wl:option(Value, "wifi_key", translate("Wireless Password"))
-	wifi_key.datatype = "wpakey"
-	wifi_key.password = true
-	function wifi_key.cfgvalue(self, section)
-		return uci:get("wireless", wifi_ifaces[1], "key")
+		local wl = m:section(SimpleSection,
+			translate("Wireless Settings") .. " - " .. label,
+			translate("Set the router's wireless name and password. For more advanced settings, please go to the Network-Wireless page."))
+
+		local ssid_opt = "wifi_ssid_" .. i
+		local key_opt = "wifi_key_" .. i
+
+		local ssid = wl:option(Value, ssid_opt,
+			translate("<abbr title=\"Extended Service Set Identifier\">Wireless Name (ESSID)</abbr>"))
+		ssid.datatype = "maxlength(32)"
+		function ssid.cfgvalue(self, section)
+			return uci:get("wireless", iface_name, "ssid")
+		end
+
+		local key = wl:option(Value, key_opt, translate("Wireless Password"))
+		key.datatype = "wpakey"
+		key.password = true
+		function key.cfgvalue(self, section)
+			return uci:get("wireless", iface_name, "key")
+		end
+
+		wifi_fields[#wifi_fields + 1] = {
+			name = iface_name,
+			ssid = ssid,
+			key = key
+		}
 	end
 end
 
@@ -166,8 +186,6 @@ local function apply_wizard(section)
 	local netmask = formvalue(wan_netmask, section)
 	local gateway = formvalue(wan_gateway, section)
 	local dns     = formvalue(wan_dns, section)
-	local ssid    = has_wifi and formvalue(wifi_ssid, section) or nil
-	local key     = has_wifi and formvalue(wifi_key, section) or nil
 	local lanaddr = formvalue(lan_ipaddr, section)
 	local lannet  = formvalue(lan_netmask, section)
 
@@ -216,12 +234,15 @@ local function apply_wizard(section)
 	set_opt("lan", "ipaddr", lanaddr)
 	set_opt("lan", "netmask", lannet)
 
-	if has_wifi and ssid and #ssid > 0 then
-		for _, iface in ipairs(wifi_ifaces) do
-			uci:set("wireless", iface, "ssid", ssid)
-			uci:set("wireless", iface, "encryption", "psk2")
+	for _, w in ipairs(wifi_fields) do
+		local ssid = formvalue(w.ssid, section)
+		local key = formvalue(w.key, section)
+
+		if ssid and #ssid > 0 then
+			uci:set("wireless", w.name, "ssid", ssid)
+			uci:set("wireless", w.name, "encryption", "psk2")
 			if key and #key > 0 then
-				uci:set("wireless", iface, "key", key)
+				uci:set("wireless", w.name, "key", key)
 			end
 		end
 	end
@@ -251,8 +272,10 @@ wan_dns.write = mark_dirty
 lan_ipaddr.write = mark_dirty
 lan_netmask.write = mark_dirty
 if has_wifi then
-	wifi_ssid.write = mark_dirty
-	wifi_key.write = mark_dirty
+	for _, w in ipairs(wifi_fields) do
+		w.ssid.write = mark_dirty
+		w.key.write = mark_dirty
+	end
 end
 
 function m.handle(self, state, data)
