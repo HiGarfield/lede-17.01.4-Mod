@@ -1,0 +1,12 @@
+--- a/ubus.c
++++ b/ubus.c
+@@ -334,6 +334,9 @@ static void uh_ubus_send_request(struct
+ 	if (blob_buf_init(&req, 0))
+ 		return uh_ubus_json_error(cl, ERROR_INTERNAL);
+ 
++	if (args && blobmsg_type(args) != BLOBMSG_TYPE_TABLE)
++		return uh_ubus_json_error(cl, ERROR_PARAMS);
++
+ 	blobmsg_for_each_attr(cur, args, rem) {
+ 		if (!strcmp(blobmsg_name(cur), "ubus_rpc_session"))
+ 			return uh_ubus_json_error(cl, ERROR_PARAMS);
