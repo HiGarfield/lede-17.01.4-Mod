@@ -1,0 +1,82 @@
+From: HiGarfield <HiGarfield@126.com>
+Subject: [PATCH] mtd: nand: ralink: handle nand_get_device() failures
+
+nand_get_device() uses mutex_lock_interruptible() and can return an
+error when the caller is interrupted while waiting for the flash.
+Every MTD operation in ralink_nand.c ignores the return value, proceeds
+without holding the controller lock, and later calls
+nand_release_device() which executes mutex_unlock() on a mutex that was
+never acquired.  This corrupts the mutex state and permits concurrent
+flash accesses.
+
+Propagate the lock error from erase, read, write, read_oob, write_oob
+and block_markbad.
+---
+--- a/drivers/mtd/maps/ralink_nand.c
++++ b/drivers/mtd/maps/ralink_nand.c
+@@ -1732,7 +1732,9 @@
+ 	ra_dbg("%s: start:%x, len:%x \n", __func__,
+ 		(unsigned int)instr->addr, (unsigned int)instr->len);
+ 
+-	nand_get_device(ra, FL_ERASING);
++	ret = nand_get_device(ra, FL_ERASING);
++	if (ret)
++		return ret;
+ 	ret = _nand_erase_nand((struct ra_nand_chip *)mtd->priv, instr);
+ 	nand_release_device(ra);
+ 
+@@ -1755,7 +1757,9 @@
+ 	if (!len)
+ 		return 0;
+ 
+-	nand_get_device(ra, FL_WRITING);
++	ret = nand_get_device(ra, FL_WRITING);
++	if (ret)
++		return ret;
+ 
+ 	memset(&ops, 0, sizeof(ops));
+ 	ops.len = len;
+@@ -1789,7 +1793,9 @@
+ 	if (!len)
+ 		return 0;
+ 
+-	nand_get_device(ra, FL_READING);
++	ret = nand_get_device(ra, FL_READING);
++	if (ret)
++		return ret;
+ 
+ 	memset(&ops, 0, sizeof(ops));
+ 	ops.len = len;
+@@ -1816,7 +1822,9 @@
+ 
+ 	ra_dbg("%s: \n", __func__);
+ 
+-	nand_get_device(ra, FL_READING);
++	ret = nand_get_device(ra, FL_READING);
++	if (ret)
++		return ret;
+ 
+ 	ret = nand_do_read_ops(ra, from, ops);
+ 
+@@ -1832,7 +1840,9 @@
+ 	struct ra_nand_chip *ra = mtd->priv;
+ 	int ret;
+ 
+-	nand_get_device(ra, FL_READING);
++	ret = nand_get_device(ra, FL_READING);
++	if (ret)
++		return ret;
+ 	ret = nand_do_write_ops(ra, to, ops);
+ 	nand_release_device(ra);
+ 
+@@ -1855,7 +1865,9 @@
+ 	int ret;
+ 
+ 	ra_dbg("%s: \n", __func__);
+-	nand_get_device(ra, FL_WRITING);
++	ret = nand_get_device(ra, FL_WRITING);
++	if (ret)
++		return ret;
+ 	ret = nand_block_markbad(ra, ofs);
+ 	nand_release_device(ra);
+ 
