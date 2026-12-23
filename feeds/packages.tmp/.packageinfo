@@ -27422,7 +27422,7 @@ Federico Di Marco <fededim@gmail.com>
 Source-Makefile: feeds/packages/net/ddns-scripts/Makefile
 Package: ddns-scripts
 Submenu: IP Addresses and Names
-Version: 2.7.7-7
+Version: 2.7.7-8
 Depends:  
 Conflicts: 
 Menu-Depends: 
@@ -27448,13 +27448,70 @@ Config:
 		  - Proxy server support
 		  - log file support
 		  - support to run once
-		Version: 2.7.7-7
+		Version: 2.7.7-8
 		Info   : http://wiki.openwrt.org/doc/howto/ddns.client
+@@
+
+Package: ddns-scripts_digitalocean.com-v2
+Submenu: IP Addresses and Names
+Version: 2.7.7-8
+Depends:  ddns-scripts +curl
+Conflicts: 
+Menu-Depends: 
+Provides: 
+Section: net
+Category: Network
+Repository: base
+Title: DigitalOcean DNS API v2 (require cURL)
+Maintainer: Christian Schoenebeck <christian.schoenebeck@gmail.com>
+Source: 
+License: GPL-2.0
+Type: ipkg
+Description:     Dynamic DNS Client scripts extension for DigitalOcean API v2 (require/install cURL)
+Christian Schoenebeck <christian.schoenebeck@gmail.com>
+@@
+
+Package: ddns-scripts_porkbun.com-v3
+Submenu: IP Addresses and Names
+Version: 2.7.7-8
+Depends:  ddns-scripts +curl
+Conflicts: 
+Menu-Depends: 
+Provides: 
+Section: net
+Category: Network
+Repository: base
+Title: Porkbun DNS API v3 (require cURL)
+Maintainer: Christian Schoenebeck <christian.schoenebeck@gmail.com>
+Source: 
+License: GPL-2.0
+Type: ipkg
+Description:     Dynamic DNS Client scripts extension for Porkbun API v3 (require/install cURL)
+Christian Schoenebeck <christian.schoenebeck@gmail.com>
+@@
+
+Package: ddns-scripts_gandi.net-v2
+Submenu: IP Addresses and Names
+Version: 2.7.7-8
+Depends:  ddns-scripts +curl
+Conflicts: 
+Menu-Depends: 
+Provides: 
+Section: net
+Category: Network
+Repository: base
+Title: Gandi LiveDNS API v5 with PAT (require cURL)
+Maintainer: Christian Schoenebeck <christian.schoenebeck@gmail.com>
+Source: 
+License: GPL-2.0
+Type: ipkg
+Description:     Dynamic DNS Client scripts extension for Gandi LiveDNS API v5 (require/install cURL)
+Christian Schoenebeck <christian.schoenebeck@gmail.com>
 @@
 
 Package: ddns-scripts_cloudflare
 Submenu: IP Addresses and Names
-Version: 2.7.7-7
+Version: 2.7.7-8
 Depends:  ddns-scripts
 Conflicts: 
 Menu-Depends: 
@@ -27473,7 +27530,7 @@ Christian Schoenebeck <christian.schoenebeck@gmail.com>
 
 Package: ddns-scripts_cloudflare.com-v4
 Submenu: IP Addresses and Names
-Version: 2.7.7-7
+Version: 2.7.7-8
 Depends:  ddns-scripts +curl
 Conflicts: 
 Menu-Depends: 
@@ -27492,7 +27549,7 @@ Christian Schoenebeck <christian.schoenebeck@gmail.com>
 
 Package: ddns-scripts_godaddy.com-v1
 Submenu: IP Addresses and Names
-Version: 2.7.7-7
+Version: 2.7.7-8
 Depends:  ddns-scripts +curl
 Conflicts: 
 Menu-Depends: 
@@ -27511,7 +27568,7 @@ Christian Schoenebeck <christian.schoenebeck@gmail.com>
 
 Package: ddns-scripts_no-ip_com
 Submenu: IP Addresses and Names
-Version: 2.7.7-7
+Version: 2.7.7-8
 Depends:  ddns-scripts
 Conflicts: 
 Menu-Depends: 
@@ -27530,7 +27587,7 @@ Christian Schoenebeck <christian.schoenebeck@gmail.com>
 
 Package: ddns-scripts_nsupdate
 Submenu: IP Addresses and Names
-Version: 2.7.7-7
+Version: 2.7.7-8
 Depends:  ddns-scripts +bind-client
 Conflicts: 
 Menu-Depends: 
@@ -27558,7 +27615,7 @@ Config:
 
 Package: ddns-scripts_route53-v1
 Submenu: IP Addresses and Names
-Version: 2.7.7-7
+Version: 2.7.7-8
 Depends:  ddns-scripts +curl +openssl-util
 Conflicts: 
 Menu-Depends: 
@@ -48054,7 +48111,7 @@ Hauke Mehrtens <hauke@hauke-m.de>
 
 Source-Makefile: feeds/packages/utils/irqbalance/Makefile
 Package: irqbalance
-Version: 16844fb60368ddc8aaf7750ca44f67cacf99e1ad-0
+Version: 703be035321f972e7ef2534131e27bc5da272d5d-0
 Depends: +libc +SSP_SUPPORT:libssp +USE_GLIBC:librt +USE_GLIBC:libpthread +BUILD_NLS:libiconv-full +BUILD_NLS:libintl-full
 Conflicts: 
 Menu-Depends: 
@@ -48065,7 +48122,7 @@ Category: Utilities
 Repository: base
 Title: IRQ usage balancing for multi-core systems
 Maintainer: Hannu Nyman <hannu.nyman@iki.fi>
-Source: irqbalance-16844fb60368ddc8aaf7750ca44f67cacf99e1ad.tar.xz
+Source: irqbalance-703be035321f972e7ef2534131e27bc5da272d5d.tar.xz
 License: GPL-2.0-or-later
 LicenseFiles: COPYING
 Type: ipkg
