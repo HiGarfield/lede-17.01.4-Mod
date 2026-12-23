@@ -1,0 +1,24 @@
+--- a/client.c
++++ b/client.c
+@@ -121,11 +121,21 @@ static void uh_poll_connection(struct cl
+ 
+ void uh_request_done(struct client *cl)
+ {
++	struct http_request *r = &cl->request;
++
+ 	uh_chunk_eof(cl);
+ 	uh_dispatch_done(cl);
+ 	blob_buf_init(&cl->hdr_response, 0);
+ 	memset(&cl->dispatch, 0, sizeof(cl->dispatch));
+ 
++	/* Close the connection even when keep alive is set, when it
++	 * contains a request body, as it was not read and we are
++	 * currently out of sync. Without handling this the body will be
++	 * interpreted as part of the next request.
++	 */
++	if (r->transfer_chunked || r->content_length > 0)
++		cl->request.connection_close = true;
++
+ 	if (!conf.http_keepalive || cl->request.connection_close)
+ 		return uh_connection_close(cl);
+ 
