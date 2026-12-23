@@ -1,0 +1,124 @@
+--- a/bignum.c
++++ b/bignum.c
+@@ -86,3 +86,8 @@ void hash_process_mp(const struct ltc_ha
+ 	hash_desc->process(hs, buf->data, buf->len);
+ 	buf_free(buf);
+ }
++
++void m_mp_burn(mp_int *mp) {
++	m_burn(mp->dp, mp->alloc * sizeof(*mp->dp));
++	mp->used = 0;
++}
+--- a/bignum.h
++++ b/bignum.h
+@@ -33,5 +33,6 @@ void m_mp_alloc_init_multi(mp_int **mp,
+ void bytes_to_mp(mp_int *mp, const unsigned char* bytes, unsigned int len);
+ void hash_process_mp(const struct ltc_hash_descriptor *hash_desc, 
+ 				hash_state *hs, mp_int *mp);
++void m_mp_burn(mp_int *mp);
+ 
+ #endif /* DROPBEAR_BIGNUM_H_ */
+--- a/ecdsa.c
++++ b/ecdsa.c
+@@ -5,6 +5,8 @@
+ #include "ecc.h"
+ #include "ecdsa.h"
+ #include "signkey.h"
++#include "dbrandom.h"
++#include "bignum.h"
+ 
+ #ifdef DROPBEAR_ECDSA
+ 
+@@ -160,14 +162,14 @@ void buf_put_ecdsa_sign(buffer *buf, ecc
+ 	struct dropbear_ecc_curve *curve = NULL;
+ 	hash_state hs;
+ 	unsigned char hash[64];
+-	void *e = NULL, *p = NULL, *s = NULL, *r;
++	void *e = NULL, *p = NULL, *s = NULL, *r = NULL, *b = NULL, *d = NULL;
+ 	char key_ident[30];
+ 	buffer *sigbuf = NULL;
+ 
+ 	TRACE(("buf_put_ecdsa_sign"))
+ 	curve = curve_for_dp(key->dp);
+ 
+-	if (ltc_init_multi(&r, &s, &p, &e, NULL) != CRYPT_OK) { 
++	if (ltc_init_multi(&r, &s, &p, &e, &b, &d, NULL) != CRYPT_OK) {
+ 		goto out;
+ 	}
+ 
+@@ -188,6 +190,7 @@ void buf_put_ecdsa_sign(buffer *buf, ecc
+ 		if (ecc_make_key_ex(NULL, dropbear_ltc_prng, &R_key, key->dp) != CRYPT_OK) {
+ 			goto out;
+ 		}
++		/* r = x mod p */
+ 		if (ltc_mp.mpdiv(R_key.pubkey.x, p, NULL, r) != CRYPT_OK) {
+ 			goto out;
+ 		}
+@@ -196,23 +199,35 @@ void buf_put_ecdsa_sign(buffer *buf, ecc
+ 			ecc_free(&R_key);
+ 			continue;
+ 		}
+-		/* k = 1/k */
++		/* Random factor b to apply to R_key.k */
++		gen_random_mpint(p, b);
++		/* k*b */
++		if (ltc_mp.mulmod(R_key.k, b, p, R_key.k) != CRYPT_OK) {
++			goto out;
++		}
++		/* kinv = 1/kb */
+ 		if (ltc_mp.invmod(R_key.k, p, R_key.k) != CRYPT_OK) {
+ 			goto out;
+ 		}
+-		/* s = xr */
+-		if (ltc_mp.mulmod(key->k, r, p, s) != CRYPT_OK) {
++		/* d long term private key */
++		/* d = d / kb */
++		if (ltc_mp.mulmod(key->k, R_key.k, p, d) != CRYPT_OK) {
+ 			goto out;
+ 		}
+-		/* s = e +  xr */
+-		if (ltc_mp.add(e, s, s) != CRYPT_OK) {
++		/* s = d*r/kb */
++		if (ltc_mp.mulmod(d, r, p, s) != CRYPT_OK) {
+ 			goto out;
+ 		}
+-		if (ltc_mp.mpdiv(s, p, NULL, s) != CRYPT_OK) {
++		/* e/kb */
++		if (ltc_mp.mulmod(e, R_key.k, p, e) != CRYPT_OK) {
++			goto out;
++		}
++		/* s = e/kb + d*r/kb */
++		if (ltc_mp.add(e, s, s) != CRYPT_OK) {
+ 			goto out;
+ 		}
+-		/* s = (e + xr)/k */
+-		if (ltc_mp.mulmod(s, R_key.k, p, s) != CRYPT_OK) {
++		/* s' = s * b = (e + dr)/k for unblinding */
++		if (ltc_mp.mulmod(s, b, p, s) != CRYPT_OK) {
+ 			goto out;
+ 		}
+ 		ecc_free(&R_key);
+@@ -233,8 +248,10 @@ void buf_put_ecdsa_sign(buffer *buf, ecc
+ 	err = DROPBEAR_SUCCESS;
+ 
+ out:
+-	if (r && s && p && e) {
+-		ltc_deinit_multi(r, s, p, e, NULL);
++	if (r && s && p && e && b && d) {
++		m_mp_burn(d);
++		m_mp_burn(b);
++		ltc_deinit_multi(r, s, p, e, b, d, NULL);
+ 	}
+ 
+ 	if (sigbuf) {
+--- a/libtomcrypt/src/pk/ecc/ltc_ecc_mulmod_timing.c
++++ b/libtomcrypt/src/pk/ecc/ltc_ecc_mulmod_timing.c
+@@ -97,7 +97,7 @@ int ltc_ecc_mulmod(void *k, ecc_point *G
+    mode   = 0;
+    bitcnt = 1;
+    buf    = 0;
+-   digidx = mp_get_digit_count(k) - 1;
++   digidx = mp_get_digit_count(modulus) - 1;
+ 
+    /* perform ops */
+    for (;;) {
