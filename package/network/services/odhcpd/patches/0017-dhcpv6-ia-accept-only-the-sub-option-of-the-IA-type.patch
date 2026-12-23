@@ -1,0 +1,26 @@
+--- a/src/dhcpv6-ia.c
++++ b/src/dhcpv6-ia.c
+@@ -740,8 +740,9 @@ static size_t build_ia(uint8_t *buf, siz
+ 			struct dhcpv6_ia_addr *ia_a = (struct dhcpv6_ia_addr *)&odata[-4];
+ 			bool found = false;
+ 
+-			if ((otype != DHCPV6_OPT_IA_PREFIX || olen < sizeof(*ia_p) - 4) &&
+-					(otype != DHCPV6_OPT_IA_ADDR || olen < sizeof(*ia_a) - 4))
++			if (ia->type == htons(DHCPV6_OPT_IA_PD) ?
++			    (otype != DHCPV6_OPT_IA_PREFIX || olen < sizeof(*ia_p) - 4) :
++			    (otype != DHCPV6_OPT_IA_ADDR || olen < sizeof(*ia_a) - 4))
+ 				continue;
+ 
+ 			if (a) {
+@@ -910,8 +911,9 @@ static bool dhcpv6_ia_on_link(const stru
+ 		struct dhcpv6_ia_prefix *p = (struct dhcpv6_ia_prefix *)&odata[-4];
+ 		struct dhcpv6_ia_addr *n = (struct dhcpv6_ia_addr *)&odata[-4];
+ 
+-		if ((otype != DHCPV6_OPT_IA_PREFIX || olen < sizeof(*p) - 4) &&
+-				(otype != DHCPV6_OPT_IA_ADDR || olen < sizeof(*n) - 4))
++		if (ia->type == htons(DHCPV6_OPT_IA_PD) ?
++		    (otype != DHCPV6_OPT_IA_PREFIX || olen < sizeof(*p) - 4) :
++		    (otype != DHCPV6_OPT_IA_ADDR || olen < sizeof(*n) - 4))
+ 			continue;
+ 
+ 		onlink = false;
