@@ -13,7 +13,7 @@ negative lengths, and avoid pointer arithmetic beyond the OOB buffer.
 ---
 --- a/drivers/mtd/nand/mtk_nand.c
 +++ b/drivers/mtd/nand/mtk_nand.c
-@@ -1350,26 +1350,32 @@
+@@ -1350,26 +1350,32 @@ mtk_nand_read_buf(struct mtd_info *mtd,
  	u32 u4ColAddr = pkCMD->u4ColAddr;
  	u32 u4PageSize = mtd->writesize;
  
@@ -50,7 +50,7 @@ negative lengths, and avoid pointer arithmetic beyond the OOB buffer.
  	}
  	pkCMD->u4ColAddr += len;
  }
-@@ -1382,12 +1388,17 @@
+@@ -1382,12 +1388,17 @@ mtk_nand_write_buf(struct mtd_info *mtd,
  	u32 u4PageSize = mtd->writesize;
  	int i4Size, i;
  

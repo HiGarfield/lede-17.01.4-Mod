@@ -17,7 +17,7 @@ counts.
 ---
 --- a/drivers/mtd/nand/mtk_nand.c
 +++ b/drivers/mtd/nand/mtk_nand.c
-@@ -1127,9 +1127,9 @@
+@@ -1127,9 +1127,9 @@ mtk_nand_write_page(struct mtd_info *mtd
  	if (shift_on_bbt) {
  		mapped_block = block_remap(mtd, block);
  		if (mapped_block == -1)
@@ -29,7 +29,7 @@ counts.
  	}
  #endif
  	do {
-@@ -1144,6 +1144,11 @@
+@@ -1144,6 +1144,11 @@ mtk_nand_write_page(struct mtd_info *mtd
  				return -EIO;
  			}
  #else
@@ -41,7 +41,7 @@ counts.
  			{
  				int new_blk;
  				nand_bbt_set(mtd, page_in_block + mapped_block * page_per_block, 0x3);
-@@ -1692,9 +1697,9 @@
+@@ -1692,9 +1697,9 @@ static int mtk_nand_write_oob(struct mtd
  	{
  		mapped_block = block_remap(mtd, block);
  		if (mapped_block == -1)
@@ -53,7 +53,7 @@ counts.
  	}
  #endif
  	do {
-@@ -1720,7 +1725,7 @@
+@@ -1720,7 +1725,7 @@ static int mtk_nand_write_oob(struct mtd
  				if (nand_bbt_get(mtd, mapped_block << (chip->phys_erase_shift - chip->page_shift)) != 0x0)
  					return NAND_STATUS_FAIL;
  			} else {

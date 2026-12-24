@@ -11,11 +11,9 @@ Upstream commit 576667bad341516edc4e18eb85acb0a2b4c9c9d9. Backported from 4.4 st
  drivers/usb/host/xhci-ring.c | 2 ++
  1 file changed, 2 insertions(+)
 
-diff --git a/drivers/usb/host/xhci-ring.c b/drivers/usb/host/xhci-ring.c
-index 38fb732e..e3c1669f 100644
 --- a/drivers/usb/host/xhci-ring.c
 +++ b/drivers/usb/host/xhci-ring.c
-@@ -2872,6 +2872,8 @@ static void queue_trb(struct xhci_hcd *xhci, struct xhci_ring *ring,
+@@ -2873,6 +2873,8 @@ static void queue_trb(struct xhci_hcd *x
  	trb->field[0] = cpu_to_le32(field1);
  	trb->field[1] = cpu_to_le32(field2);
  	trb->field[2] = cpu_to_le32(field3);
@@ -24,6 +22,3 @@ index 38fb732e..e3c1669f 100644
  	trb->field[3] = cpu_to_le32(field4);
  	inc_enq(xhci, ring, more_trbs_coming);
  }
--- 
-2.43.0
-

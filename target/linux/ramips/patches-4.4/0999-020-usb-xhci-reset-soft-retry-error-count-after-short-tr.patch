@@ -10,11 +10,9 @@ Adapted from upstream commit e765ab012f73717238c95ab9c34bfc3c767fa48c.
  drivers/usb/host/xhci-ring.c | 4 +++-
  1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/usb/host/xhci-ring.c b/drivers/usb/host/xhci-ring.c
-index 339940cf..80ed0568 100644
 --- a/drivers/usb/host/xhci-ring.c
 +++ b/drivers/usb/host/xhci-ring.c
-@@ -2235,8 +2235,10 @@ static int process_bulk_intr_td(struct xhci_hcd *xhci, struct xhci_td *td,
+@@ -2233,8 +2233,10 @@ static int process_bulk_intr_td(struct x
  			*status = 0;
  		}
  		break;
@@ -26,6 +24,3 @@ index 339940cf..80ed0568 100644
  		if (td->urb->transfer_flags & URB_SHORT_NOT_OK)
  			*status = -EREMOTEIO;
  		else
--- 
-2.43.0
-

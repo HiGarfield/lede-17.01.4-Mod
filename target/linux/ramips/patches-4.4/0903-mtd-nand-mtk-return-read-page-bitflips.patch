@@ -19,7 +19,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
 ("ramips: correct page read return value of the mt7621 nand driver").
 --- a/drivers/mtd/nand/mtk_nand.c
 +++ b/drivers/mtd/nand/mtk_nand.c
-@@ -324,10 +324,11 @@
+@@ -324,10 +324,11 @@ ECC_Encode_End(void)
  	DRV_WriteReg16(ECC_ENCCON_REG16, ENC_DE);
  }
  
@@ -33,7 +33,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  	u16 u2SectorDoneMask = 1 << u4SecIndex;
  	u32 u4ErrorNumDebug, i, u4ErrNum;
  	u32 timeout = 0xFFFF;
-@@ -340,7 +341,7 @@
+@@ -340,7 +341,7 @@ mtk_nand_check_bch_error(struct mtd_info
  	while (0 == (u2SectorDoneMask & DRV_Reg16(ECC_DECDONE_REG16))) {
  		timeout--;
  		if (0 == timeout)
@@ -42,7 +42,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  	}
  	/* We will manually correct the error bits in the last sector, not all the sectors of the page! */
  	memset(au4ErrBitLoc, 0x0, sizeof(au4ErrBitLoc));
-@@ -351,7 +352,7 @@
+@@ -351,7 +352,7 @@ mtk_nand_check_bch_error(struct mtd_info
  	if (u4ErrNum) {
  		if (0xF == u4ErrNum) {
  			mtd->ecc_stats.failed++;
@@ -51,7 +51,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  			printk(KERN_ERR"mtk_nand: UnCorrectable at PageAddr=%d\n", u4PageAddr);
  		} else {
  			for (i = 0; i < ((u4ErrNum + 1) >> 1); ++i) {
-@@ -362,8 +363,10 @@
+@@ -362,8 +363,10 @@ mtk_nand_check_bch_error(struct mtd_info
  					u4BitOffset = u4ErrBitLoc1th % 8;
  					pDataBuf[u4ErrByteLoc] = pDataBuf[u4ErrByteLoc] ^ (1 << u4BitOffset);
  					mtd->ecc_stats.corrected++;
@@ -62,7 +62,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  				}
  				u4ErrBitLoc2nd = (au4ErrBitLoc[i] >> 16) & 0x1FFF;
  				if (0 != u4ErrBitLoc2nd) {
-@@ -372,17 +375,19 @@
+@@ -372,17 +375,19 @@ mtk_nand_check_bch_error(struct mtd_info
  						u4BitOffset = u4ErrBitLoc2nd % 8;
  						pDataBuf[u4ErrByteLoc] = pDataBuf[u4ErrByteLoc] ^ (1 << u4BitOffset);
  						mtd->ecc_stats.corrected++;
@@ -84,7 +84,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  }
  
  static bool
-@@ -834,11 +839,12 @@
+@@ -834,11 +839,12 @@ mtk_nand_stop_write(void)
  	DRV_WriteReg16(NFI_INTR_EN_REG16, 0);
  }
  
@@ -99,7 +99,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  	struct nand_chip *nand = mtd->priv;
  	u32 u4SecNum = u4PageSize >> 9;
  
-@@ -849,24 +855,40 @@
+@@ -849,24 +855,40 @@ mtk_nand_exec_read_page(struct mtd_info
  	if (mtk_nand_ready_for_read(nand, u4RowAddr, 0, true, buf)) {
  		int j;
  		for (j = 0 ; j < u4SecNum; j++) {
@@ -149,7 +149,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  }
  
  int
-@@ -1384,12 +1406,16 @@
+@@ -1384,12 +1406,16 @@ mtk_nand_read_page_hwecc(struct mtd_info
  	u32 u4ColAddr = pkCMD->u4ColAddr;
  	u32 u4PageSize = mtd->writesize;
  
@@ -168,7 +168,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  }
  
  static int
-@@ -1402,22 +1428,18 @@
+@@ -1402,22 +1428,18 @@ mtk_nand_read_page(struct mtd_info *mtd,
  
  #if defined (MTK_NAND_BMT)
  	mapped_block = get_mapping_block_index(block);
@@ -196,7 +196,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  #endif
  }
  
-@@ -1984,7 +2006,7 @@
+@@ -1984,7 +2006,7 @@ read_fact_bbt(struct mtd_info *mtd, unsi
  			printk("compare signature failed %x\n", page);
  			return -1;
  		}
@@ -207,7 +207,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  			memcpy(fact_bbt, chip->buffers->databuf, (bbt_size <= mtd->writesize)? bbt_size:mtd->writesize);
 --- a/drivers/mtd/nand/bmt.c
 +++ b/drivers/mtd/nand/bmt.c
-@@ -65,7 +65,7 @@
+@@ -65,7 +65,7 @@ static bool pool_erased;
  ***************************************************************/
  int nand_read_page_bmt(u32 page, u8 * dat, u8 * oob)
  {
@@ -218,7 +218,7 @@ This follows the semantics fixed upstream in commit 2fbb91d73f
  bool nand_block_bad_bmt(u32 offset)
 --- a/drivers/mtd/nand/bmt.h
 +++ b/drivers/mtd/nand/bmt.h
-@@ -58,7 +58,7 @@
+@@ -58,7 +58,7 @@ typedef struct
  * Interface BMT need to use                                    *
  *                                                              *
  ***************************************************************/

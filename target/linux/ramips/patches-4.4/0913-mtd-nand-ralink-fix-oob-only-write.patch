@@ -16,7 +16,7 @@ return values, and stop special-casing ooblen == 8.
 ---
 --- a/drivers/mtd/maps/ralink_nand.c
 +++ b/drivers/mtd/maps/ralink_nand.c
-@@ -1537,7 +1537,17 @@
+@@ -1537,7 +1537,17 @@ static int nand_do_write_ops(struct ra_n
  	
  	// oob sequential (burst) write
  	if (datalen == 0 && ooblen) {
@@ -35,7 +35,7 @@ return values, and stop special-casing ooblen == 8.
  
  		/* select chip, and check if it is write protected */
  		if (nfc_enable_chip(ra, addr, 0))
-@@ -1545,18 +1555,18 @@
+@@ -1545,18 +1555,18 @@ static int nand_do_write_ops(struct ra_n
  
  		//FIXME, need sanity check of block boundary
  		page = (int)((to & ((1<<ra->chip_shift)-1)) >> ra->page_shift); //chip boundary

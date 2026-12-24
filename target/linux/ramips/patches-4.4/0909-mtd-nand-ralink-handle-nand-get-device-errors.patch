@@ -14,7 +14,7 @@ and block_markbad.
 ---
 --- a/drivers/mtd/maps/ralink_nand.c
 +++ b/drivers/mtd/maps/ralink_nand.c
-@@ -1732,7 +1732,9 @@
+@@ -1732,7 +1732,9 @@ ramtd_nand_erase(struct mtd_info *mtd, s
  	ra_dbg("%s: start:%x, len:%x \n", __func__,
  		(unsigned int)instr->addr, (unsigned int)instr->len);
  
@@ -25,7 +25,7 @@ and block_markbad.
  	ret = _nand_erase_nand((struct ra_nand_chip *)mtd->priv, instr);
  	nand_release_device(ra);
  
-@@ -1755,7 +1757,9 @@
+@@ -1755,7 +1757,9 @@ ramtd_nand_write(struct mtd_info *mtd, l
  	if (!len)
  		return 0;
  
@@ -36,7 +36,7 @@ and block_markbad.
  
  	memset(&ops, 0, sizeof(ops));
  	ops.len = len;
-@@ -1789,7 +1793,9 @@
+@@ -1789,7 +1793,9 @@ ramtd_nand_read(struct mtd_info *mtd, lo
  	if (!len)
  		return 0;
  
@@ -47,7 +47,7 @@ and block_markbad.
  
  	memset(&ops, 0, sizeof(ops));
  	ops.len = len;
-@@ -1816,7 +1822,9 @@
+@@ -1816,7 +1822,9 @@ ramtd_nand_readoob(struct mtd_info *mtd,
  
  	ra_dbg("%s: \n", __func__);
  
@@ -58,7 +58,7 @@ and block_markbad.
  
  	ret = nand_do_read_ops(ra, from, ops);
  
-@@ -1832,7 +1840,9 @@
+@@ -1832,7 +1840,9 @@ ramtd_nand_writeoob(struct mtd_info *mtd
  	struct ra_nand_chip *ra = mtd->priv;
  	int ret;
  
@@ -69,7 +69,7 @@ and block_markbad.
  	ret = nand_do_write_ops(ra, to, ops);
  	nand_release_device(ra);
  
-@@ -1855,7 +1865,9 @@
+@@ -1855,7 +1865,9 @@ ramtd_nand_block_markbad(struct mtd_info
  	int ret;
  
  	ra_dbg("%s: \n", __func__);

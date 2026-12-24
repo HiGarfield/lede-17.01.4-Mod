@@ -10,11 +10,9 @@ Set EP_HALTED only after the Reset Endpoint command has been queued, and stop se
  drivers/usb/host/xhci-ring.c | 42 ++++++++++++++++++++++------------
  1 file changed, 26 insertions(+), 16 deletions(-)
 
-diff --git a/drivers/usb/host/xhci-ring.c b/drivers/usb/host/xhci-ring.c
-index e3c1669f..b56e2167 100644
 --- a/drivers/usb/host/xhci-ring.c
 +++ b/drivers/usb/host/xhci-ring.c
-@@ -1782,26 +1782,36 @@
+@@ -1782,26 +1782,36 @@ struct xhci_segment *trb_in_td(struct xh
  	return NULL;
  }
  
@@ -57,7 +55,7 @@ index e3c1669f..b56e2167 100644
  }
  
  /* Check if an error has halted the endpoint ring.  The class driver will
-@@ -1850,8 +1860,8 @@
+@@ -1850,8 +1860,8 @@ int xhci_is_vendor_info_code(struct xhci
   * Return 1 if the urb can be given back.
   */
  static int finish_td(struct xhci_hcd *xhci, struct xhci_td *td,
@@ -68,7 +66,7 @@ index e3c1669f..b56e2167 100644
  {
  	struct xhci_virt_device *xdev;
  	struct xhci_ring *ep_ring;
-@@ -1892,7 +1902,7 @@
+@@ -1892,7 +1902,7 @@ static int finish_td(struct xhci_hcd *xh
  		 * The class driver clears the device side halt later.
  		 */
  		xhci_cleanup_halted_endpoint(xhci, slot_id, ep_index,
@@ -77,7 +75,7 @@ index e3c1669f..b56e2167 100644
  	} else {
  		/* Update ring dequeue pointer */
  		while (ep_ring->dequeue != td->last_trb)
-@@ -1989,7 +1999,7 @@
+@@ -1989,7 +1999,7 @@ static int process_ctrl_td(struct xhci_h
  			td->urb->actual_length =
  				EVENT_TRB_LEN(le32_to_cpu(event->transfer_len));
  
@@ -86,7 +84,7 @@ index e3c1669f..b56e2167 100644
  	case COMP_STOP:
  		/* Did we stop at data stage? */
  		if (event_trb != ep_ring->dequeue && event_trb != td->last_trb)
-@@ -1998,7 +2008,7 @@
+@@ -1998,7 +2008,7 @@ static int process_ctrl_td(struct xhci_h
  				EVENT_TRB_LEN(le32_to_cpu(event->transfer_len));
  		/* fall through */
  	case COMP_STOP_INVAL:
@@ -95,7 +93,7 @@ index e3c1669f..b56e2167 100644
  	default:
  		if (!xhci_requires_manual_halt_cleanup(xhci,
  					ep_ctx, trb_comp_code))
-@@ -2017,7 +2027,7 @@
+@@ -2017,7 +2027,7 @@ static int process_ctrl_td(struct xhci_h
  		else if (!td->urb_length_set)
  			td->urb->actual_length = 0;
  
@@ -104,7 +102,7 @@ index e3c1669f..b56e2167 100644
  	}
  	/*
  	 * Did we transfer any data, despite the errors that might have
-@@ -2056,7 +2066,7 @@
+@@ -2056,7 +2066,7 @@ static int process_ctrl_td(struct xhci_h
  		}
  	}
  
@@ -113,7 +111,7 @@ index e3c1669f..b56e2167 100644
  }
  
  /*
-@@ -2149,7 +2159,7 @@
+@@ -2149,7 +2159,7 @@ static int process_isoc_td(struct xhci_h
  		}
  	}
  
@@ -122,7 +120,7 @@ index e3c1669f..b56e2167 100644
  }
  
  static int skip_isoc_td(struct xhci_hcd *xhci, struct xhci_td *td,
-@@ -2177,7 +2187,7 @@
+@@ -2177,7 +2187,7 @@ static int skip_isoc_td(struct xhci_hcd
  		inc_deq(xhci, ep_ring);
  	inc_deq(xhci, ep_ring);
  
@@ -131,7 +129,7 @@ index e3c1669f..b56e2167 100644
  }
  
  /*
-@@ -2296,7 +2306,7 @@
+@@ -2296,7 +2306,7 @@ static int process_bulk_intr_td(struct x
  				EVENT_TRB_LEN(le32_to_cpu(event->transfer_len));
  	}
  
@@ -140,7 +138,7 @@ index e3c1669f..b56e2167 100644
  }
  
  /*
-@@ -2402,7 +2412,6 @@
+@@ -2402,7 +2412,6 @@ static int handle_tx_event(struct xhci_h
  		break;
  	case COMP_STALL:
  		xhci_dbg(xhci, "Stalled endpoint\n");
