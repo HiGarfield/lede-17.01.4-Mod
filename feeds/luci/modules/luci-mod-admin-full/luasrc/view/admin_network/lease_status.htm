@@ -37,9 +37,9 @@
 					var tr = tb.insertRow(-1);
 						tr.className = 'cbi-section-table-row cbi-rowstyle-' + ((i % 2) + 1);
 
-					tr.insertCell(-1).innerHTML = st[0][i].hostname ? st[0][i].hostname : '?';
-					tr.insertCell(-1).innerHTML = st[0][i].ipaddr;
-					tr.insertCell(-1).innerHTML = st[0][i].macaddr;
+					tr.insertCell(-1).innerHTML = String.format('%h', st[0][i].hostname ? st[0][i].hostname : '?');
+					tr.insertCell(-1).innerHTML = String.format('%h', st[0][i].ipaddr);
+					tr.insertCell(-1).innerHTML = String.format('%h', st[0][i].macaddr);
 					tr.insertCell(-1).innerHTML = timestr;
 				}
 
@@ -86,10 +86,10 @@
 								: '%h'.format(host.name || host.ipv4 || host.ipv6)).nobr()
 						);
 					else
-						tr.insertCell(-1).innerHTML = st[1][i].hostname ? st[1][i].hostname : '?';
+						tr.insertCell(-1).innerHTML = String.format('%h', st[1][i].hostname ? st[1][i].hostname : '?');
 
-					tr.insertCell(-1).innerHTML = st[1][i].ip6addr;
-					tr.insertCell(-1).innerHTML = st[1][i].duid;
+					tr.insertCell(-1).innerHTML = String.format('%h', st[1][i].ip6addr);
+					tr.insertCell(-1).innerHTML = String.format('%h', st[1][i].duid);
 					tr.insertCell(-1).innerHTML = timestr;
 				}
 
