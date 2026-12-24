@@ -25,10 +25,10 @@
 					var tr = tb.insertRow(-1);
 						tr.className = 'cbi-section-table-row cbi-rowstyle-' + ((i % 2) + 1);
 
-					tr.insertCell(-1).innerHTML = st[i].proto;
-					tr.insertCell(-1).innerHTML = st[i].extport;
-					tr.insertCell(-1).innerHTML = st[i].intaddr;
-					tr.insertCell(-1).innerHTML = st[i].intport;
+					tr.insertCell(-1).innerHTML = String.format('%h', st[i].proto);
+					tr.insertCell(-1).innerHTML = String.format('%d', st[i].extport);
+					tr.insertCell(-1).innerHTML = String.format('%h', st[i].intaddr);
+					tr.insertCell(-1).innerHTML = String.format('%d', st[i].intport);
 
 					tr.insertCell(-1).innerHTML = String.format(
 						'<input class="cbi-button cbi-input-remove" type="button" value="<%:Delete Redirect%>" onclick="upnp_delete_fwd(%d)" />',
