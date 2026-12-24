@@ -3,24 +3,27 @@ From: HiGarfield <HiGarfield@126.com>
 Date: Wed, 19 Oct 2022 01:58:07 +0800
 Subject: [PATCH] usb: host: xhci: update event ring dequeue pointer on purpose
 
-On some situations, the software handles TRB events slower
-than adding TRBs, then xhci_handle_event can't return zero
-long time, the xHC will consider the event ring is full,
-and trigger "Event Ring Full" error, but in fact, the software
-has already finished lots of events, just no chance to
-update ERDP (event ring dequeue pointer).
+On some situations the software handles TRB events slower than adding
+TRBs, then xhci_handle_event can't return zero for a long time, the xHC
+will consider the event ring is full and trigger an "Event Ring Full"
+error even though the software has already finished lots of events and
+just has no chance to update ERDP (event ring dequeue pointer).
 
-In this commit, we force update ERDP if half of TRBS_PER_SEGMENT
-events have handled to avoid "Event Ring Full" error.
+Force update ERDP if half of TRBS_PER_SEGMENT events have been handled
+to avoid the "Event Ring Full" error.
 
-Signed-off-by: Peter Chen <peter.chen@nxp.com>
+Fold in the follow-up fixes for this change: keep event_ring_deq in sync
+with the software dequeue pointer after a mid-handler ERDP write
+(upstream e91ac20889d1) and clear the EHB bit only at the end of the
+interrupt handler (upstream 15f3ef070933) so the intermediate ERDP write
+does not trigger spurious interrupts.
 ---
- drivers/usb/host/xhci-ring.c | 61 ++++++++++++++++++++++++++----------
+ drivers/usb/host/xhci-ring.c | 61 +++++++++++++++++++++++++++----------
  1 file changed, 44 insertions(+), 17 deletions(-)
 
 --- a/drivers/usb/host/xhci-ring.c
 +++ b/drivers/usb/host/xhci-ring.c
-@@ -2730,6 +2730,42 @@ static int xhci_handle_event(struct xhci
+@@ -2730,6 +2730,43 @@
  }
  
  /*
@@ -29,7 +32,7 @@ Signed-off-by: Peter Chen <peter.chen@nxp.com>
 + * - To avoid "Event Ring Full Error" condition
 + */
 +static void xhci_update_erst_dequeue(struct xhci_hcd *xhci,
-+		union xhci_trb *event_ring_deq)
++		union xhci_trb *event_ring_deq, bool clear_ehb)
 +{
 +	u64 temp_64;
 +	dma_addr_t deq;
@@ -50,12 +53,13 @@ Signed-off-by: Peter Chen <peter.chen@nxp.com>
 +			return;
 +
 +		/* Update HC event ring dequeue pointer */
-+		temp_64 &= ERST_PTR_MASK;
++		temp_64 &= ERST_DESI_MASK;
 +		temp_64 |= ((u64) deq & (u64) ~ERST_PTR_MASK);
 +	}
 +
 +	/* Clear the event handler busy flag (RW1C) */
-+	temp_64 |= ERST_EHB;
++	if (clear_ehb)
++		temp_64 |= ERST_EHB;
 +	xhci_write_64(xhci, temp_64, &xhci->ir_set->erst_dequeue);
 +}
 +
@@ -63,7 +67,7 @@ Signed-off-by: Peter Chen <peter.chen@nxp.com>
   * xHCI spec says we can get an interrupt, and if the HC has an error condition,
   * we might get bad data out of the event ring.  Section 4.10.2.7 has a list of
   * indicators of an event TRB error, but we check the status *first* to be safe.
-@@ -2740,7 +2776,7 @@ irqreturn_t xhci_irq(struct usb_hcd *hcd
+@@ -2740,7 +2777,7 @@ irqreturn_t xhci_irq(struct usb_hcd *hcd
  	u32 status;
  	u64 temp_64;
  	union xhci_trb *event_ring_deq;
@@ -72,7 +76,7 @@ Signed-off-by: Peter Chen <peter.chen@nxp.com>
  
  	spin_lock(&xhci->lock);
  	/* Check if the xHC generated the interrupt, or the irq is shared */
-@@ -2797,24 +2833,15 @@ hw_died:
+@@ -2797,24 +2834,15 @@ hw_died:
  	/* FIXME this should be a delayed service routine
  	 * that clears the EHB.
  	 */
@@ -92,7 +96,7 @@ Signed-off-by: Peter Chen <peter.chen@nxp.com>
 +	while (xhci_handle_event(xhci) > 0) {
 +		if (event_loop++ < TRBS_PER_SEGMENT / 2)
 +			continue;
-+		xhci_update_erst_dequeue(xhci, event_ring_deq);
++		xhci_update_erst_dequeue(xhci, event_ring_deq, false);
 +		event_ring_deq = xhci->event_ring->dequeue;
 +		event_loop = 0;
  	}
@@ -100,7 +104,7 @@ Signed-off-by: Peter Chen <peter.chen@nxp.com>
 -	/* Clear the event handler busy flag (RW1C); event ring is empty. */
 -	temp_64 |= ERST_EHB;
 -	xhci_write_64(xhci, temp_64, &xhci->ir_set->erst_dequeue);
-+	xhci_update_erst_dequeue(xhci, event_ring_deq);
++	xhci_update_erst_dequeue(xhci, event_ring_deq, true);
  
  	spin_unlock(&xhci->lock);
  
