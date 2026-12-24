@@ -99,21 +99,30 @@ static int asn1_add_len(unsigned int size, x509_node *node)
 }
 
 /*
+ * return the number of octets needed to encode an ASN.1 length
+ */
+static int asn1_len_size(unsigned int len)
+{
+    return (len > 127) ? 1 + asn1_eval_octet(len) : 1;
+}
+
+/*
  * write a ans.1 object into p
  */
 static int asn1_add_obj(unsigned char *value, unsigned int size, int tag,
         x509_node *node)
 {
-    int tl = 2;
+    unsigned int len_size = size;
+    int header;
 
     if (tag == ASN1_BIT_STRING)
-        ++tl;
+        ++len_size;
 
-    if (size > 127)
-        x509write_realloc_node(node, (size_t) size + tl +
-                asn1_eval_octet(size));
-    else
-        x509write_realloc_node(node, (size_t) size + tl);
+    header = 1 + asn1_len_size(len_size) +
+             (tag == ASN1_BIT_STRING ? 1 : 0);
+
+    if (x509write_realloc_node(node, (size_t) size + (size_t) header) != 0)
+        return 1;
 
     if (node->data == NULL)
         return 1;
@@ -205,23 +214,30 @@ static int asn1_add_mpi(mpi *value, int tag, x509_node *node)
 {
     size_t size = (mpi_msb(value) / 8) + 1;
     unsigned char *buf;
-    int buf_len = (int) size, tl = 2;
+    int buf_len = (int) size;
+    unsigned int len_size = (unsigned int) size;
+    int header;
 
     if (tag == ASN1_BIT_STRING)
-        ++tl;
+        ++len_size;
 
-    if (size > 127)
-        x509write_realloc_node(node, size + (size_t) tl +
-            asn1_eval_octet((unsigned int)size));
-    else
-        x509write_realloc_node(node, size + (size_t) tl);
+    header = 1 + asn1_len_size(len_size) +
+             (tag == ASN1_BIT_STRING ? 1 : 0);
+
+    if (x509write_realloc_node(node, size + (size_t) header) != 0)
+        return 1;
 
     if (node->data == NULL)
         return 1;
 
     buf = (unsigned char*) malloc(size);
-    if (mpi_write_binary(value, buf, buf_len) != 0)
+    if (buf == NULL)
+        return 1;
+
+    if (mpi_write_binary(value, buf, buf_len) != 0) {
+        free(buf);
         return POLARSSL_ERR_MPI_BUFFER_TOO_SMALL;
+    }
 
     /* tag */
     *(node->p) = tag & 0xFF;
@@ -251,19 +267,22 @@ static int asn1_add_mpi(mpi *value, int tag, x509_node *node)
  */
 static int asn1_append_tag(x509_node *node, int tag)
 {
-    int tl = 2;
+    unsigned int len_size = (unsigned int) node->len;
+    int header;
 
     x509_node tmp;
     x509write_init_node(&tmp);
 
     if (tag == ASN1_BIT_STRING)
-        ++tl;
+        ++len_size;
 
-    if (node->len > 127)
-        x509write_realloc_node(&tmp, node->len + (size_t) tl +
-            asn1_eval_octet((unsigned int)node->len));
-    else
-        x509write_realloc_node(&tmp, node->len + (size_t) tl);
+    header = 1 + asn1_len_size(len_size) +
+             (tag == ASN1_BIT_STRING ? 1 : 0);
+
+    if (x509write_realloc_node(&tmp, (size_t) node->len + (size_t) header) != 0) {
+        x509write_free_node(&tmp);
+        return 1;
+    }
 
     if (tmp.data == NULL) {
         x509write_free_node(&tmp);
