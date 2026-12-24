@@ -28,6 +28,15 @@ msgstr "宽带密码"
 msgid "Wireless Password"
 msgstr "无线密码"
 
+msgid "At least 8 characters"
+msgstr "至少8位"
+
+msgid "At least 8 characters; digits, letters or English symbols are allowed. Leave empty to disable the password (open network, not secure)."
+msgstr "密码至少8位，可包含数字、字母或英文符号。留空则不设置密码（开放网络，不安全）。"
+
+msgid "Invalid password: use 8-63 digits, letters or English symbols, or 64 hexadecimal characters."
+msgstr "密码无效：请输入8-63位数字、字母或英文符号，或64位十六进制字符。"
+
 msgid "<abbr title=\"Extended Service Set Identifier\">Wireless Name (ESSID)</abbr>"
 msgstr "<abbr title=\"扩展服务集标识符\">无线名称（ESSID）</abbr>"
 

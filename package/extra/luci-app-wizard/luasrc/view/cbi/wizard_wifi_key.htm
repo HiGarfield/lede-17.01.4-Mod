@@ -1,0 +1,49 @@
+<%+cbi/value%>
+<script type="text/javascript">
+(function() {
+	var field = document.getElementById('<%=cbid%>');
+	if (!field)
+		return;
+
+	var validate = function() {
+		var value = field.value;
+		var valid = (value.length === 0) ||
+			((value.length >= 8) && (value.length <= 63) && /^[!-~]+$/.test(value)) ||
+			((value.length === 64) && /^[0-9a-fA-F]{64}$/.test(value));
+
+		field.className = field.className.replace(/ cbi-input-invalid/g, '');
+		if (!valid)
+			field.className += ' cbi-input-invalid';
+
+		return valid;
+	};
+
+	var bind = function() {
+		if (field.form) {
+			if (!field.form.cbi_validators)
+				field.form.cbi_validators = [ ];
+			field.form.cbi_validators.push(validate);
+		}
+
+		if (field.addEventListener) {
+			field.addEventListener('keyup', validate, false);
+			field.addEventListener('blur', validate, false);
+		}
+		else if (field.attachEvent) {
+			field.attachEvent('onkeyup', validate);
+			field.attachEvent('onblur', validate);
+		}
+
+		validate();
+	};
+
+	if (document.readyState === 'complete')
+		bind();
+	else if (window.addEventListener)
+		window.addEventListener('load', bind, false);
+	else if (window.attachEvent)
+		window.attachEvent('onload', bind);
+	else
+		bind();
+})();
+</script>

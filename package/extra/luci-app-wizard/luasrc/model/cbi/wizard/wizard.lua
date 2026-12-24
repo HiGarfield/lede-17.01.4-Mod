@@ -104,6 +104,24 @@ end
 -- Wireless
 --
 
+-- Wireless passwords are either empty (open network), an 8-63 character
+-- passphrase made of digits, letters or English symbols, or a 64 character
+-- hexadecimal pre-shared key.
+local function valid_wifi_key(value)
+	if value == nil or value == "" then
+		return true
+	end
+	if type(value) ~= "string" then
+		return false
+	end
+
+	if #value == 64 then
+		return value:match("^[0-9a-fA-F]+$") ~= nil
+	end
+
+	return #value >= 8 and #value <= 63 and value:match("^[!-~]+$") ~= nil
+end
+
 local wifi_fields = {}
 
 if has_wifi then
@@ -132,9 +150,22 @@ if has_wifi then
 
 		local key = wl:option(Value, key_opt, translate("Wireless Password"))
 		key.datatype = "wpakey"
+		key.template = "cbi/wizard_wifi_key"
+		key.rmempty = true
 		key.password = true
+		key.placeholder = translate("At least 8 characters")
+		key.description = translate("At least 8 characters; digits, letters or English symbols are allowed. Leave empty to disable the password (open network, not secure).")
 		function key.cfgvalue(self, section)
 			return uci:get("wireless", iface_name, "key")
+		end
+		function key.validate(self, value, section)
+			if value == nil or value == "" then
+				return value or ""
+			end
+			if valid_wifi_key(value) then
+				return value
+			end
+			return nil, translate("Invalid password: use 8-63 digits, letters or English symbols, or 64 hexadecimal characters.")
 		end
 
 		wifi_fields[#wifi_fields + 1] = {
@@ -240,10 +271,14 @@ local function apply_wizard(section)
 
 		if ssid and #ssid > 0 then
 			uci:set("wireless", w.name, "ssid", ssid)
+		end
+
+		if key and #key > 0 then
 			uci:set("wireless", w.name, "encryption", "psk2")
-			if key and #key > 0 then
-				uci:set("wireless", w.name, "key", key)
-			end
+			uci:set("wireless", w.name, "key", key)
+		else
+			uci:set("wireless", w.name, "encryption", "none")
+			uci:delete("wireless", w.name, "key")
 		end
 	end
 
@@ -275,6 +310,7 @@ if has_wifi then
 	for _, w in ipairs(wifi_fields) do
 		w.ssid.write = mark_dirty
 		w.key.write = mark_dirty
+		w.key.remove = mark_dirty
 	end
 end
 
