@@ -167,16 +167,16 @@ end
 					var splash = info[idx];
 					s += String.format(
 						'<tr class="cbi-section-table-row cbi-rowstyle-'+(1 + (idx % 2))+'">' +
-						'<td class="cbi-section-table-cell">%s</td>' +
-						'<td class="cbi-section-table-cell">%s</td>' +
-						'<td class="cbi-section-table-cell">%s</td>' +
-						'<td class="cbi-section-table-cell">%s</td>' +
-						'<td class="cbi-section-table-cell">%s/%s</td>' +
+						'<td class="cbi-section-table-cell">%h</td>' +
+						'<td class="cbi-section-table-cell">%h</td>' +
+						'<td class="cbi-section-table-cell">%h</td>' +
+						'<td class="cbi-section-table-cell">%h</td>' +
+						'<td class="cbi-section-table-cell">%h/%h</td>' +
 						'<td class="cbi-section-table-cell">',
 						splash.hostname, splash.ip, splash.mac, splash.timeleft, splash.trafficin, splash.trafficout);
 
 				<% if is_admin then %>
-					s += String.format('<select name="policy.%s" style="width:200px">', splash.mac.toLowerCase());
+					s += String.format('<select name="policy.%h" style="width:200px">', splash.mac.toLowerCase());
 					if (splash.policy == 'whitelist') { 	
 						s += '<option value="whitelist" selected="selected"><%:whitelisted%></option>'
 					} else {
@@ -195,10 +195,10 @@ end
 					};
 					s += String.format(
 						'</select>' +
-						'<input type="submit" class="cbi-button cbi-button-save" name="save.%s" value="<%:Save%>" />',
+						'<input type="submit" class="cbi-button cbi-button-save" name="save.%h" value="<%:Save%>" />',
 						splash.mac.toLowerCase());
 				<% else %>
-					s += String.format('%s', splash.policy);
+					s += String.format('%h', splash.policy);
 				<% end %>
 					s += '</td></tr>'
 				}
@@ -243,9 +243,9 @@ end
 							count = count + 1
 				-%>
 						<tr class="cbi-section-table-row cbi-rowstyle-<%=2-(count%2)%>">
-						<td class="cbi-section-table-cell"><%=c.hostname or "<em>" .. translate("unknown") .. "</em>"%></td>
-						<td class="cbi-section-table-cell"><%=c.ip or "<em>" .. translate("unknown") .. "</em>"%></td>
-						<td class="cbi-section-table-cell"><%=showmac(c.mac)%></td>
+						<td class="cbi-section-table-cell"><%=c.hostname and pcdata(c.hostname) or "<em>" .. translate("unknown") .. "</em>"%></td>
+						<td class="cbi-section-table-cell"><%=c.ip and pcdata(c.ip) or "<em>" .. translate("unknown") .. "</em>"%></td>
+						<td class="cbi-section-table-cell"><%=pcdata(showmac(c.mac))%></td>
 						<td class="cbi-section-table-cell"><%=
 							(c.limit >= os.time()) and wat.date_format(c.limit-os.time()) or
 								(c.policy ~= "normal") and "-" or "<em>" .. translate("expired") .. "</em>"
@@ -253,7 +253,7 @@ end
 						<td class="cbi-section-table-cell"><%=wat.byte_format(c.bytes_in)%> / <%=wat.byte_format(c.bytes_out)%></td>
 						<td class="cbi-section-table-cell">
 							<% if is_admin then %>
-							<select name="policy.<%=c.mac:lower()%>" style="width:200px">
+							<select name="policy.<%=pcdata(c.mac:lower())%>" style="width:200px">
 								<option value="whitelist"<%=c.policy=="whitelist" and ' selected="selected"'%>><%:whitelisted%></option>
 								<option value="normal"<%=c.policy=="normal" and not c.kicked and ' selected="selected"'%>><%:splashed%></option>
 								<option value="blacklist"<%=c.policy=="blacklist" and ' selected="selected"'%>><%:blacklisted%></option>
@@ -261,9 +261,9 @@ end
 									<option value="kicked"><%:temporarily blocked%></option>
 								<%- end %>
 							</select>
-							<input type="submit" class="cbi-button cbi-button-save" name="save.<%=c.mac:lower()%>" value="<%:Save%>" />
+							<input type="submit" class="cbi-button cbi-button-save" name="save.<%=pcdata(c.mac:lower())%>" value="<%:Save%>" />
 							<% else %>
-							<%=c.policy%>
+							<%=pcdata(c.policy)%>
 							<% end %>
 						</td>
 						</tr>
