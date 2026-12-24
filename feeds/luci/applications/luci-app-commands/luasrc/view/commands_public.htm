@@ -29,17 +29,17 @@
 <% if exitcode == 0 then %>
     <div class="alert alert-success" role="alert"> <%:Command executed successfully.%> </div>
 <% else %>
-    <div class="alert alert-warning" role="alert"> <%:Command exited with status code %> <%= exitcode %> </div>
+    <div class="alert alert-warning" role="alert"> <%:Command exited with status code %> <%=pcdata(exitcode)%> </div>
 <% end %>
 
 <% if stdout ~= "" then %>
     <h3><%:Standard Output%></h3>
-    <pre><%= stdout %></pre>
+    <pre><%=pcdata(stdout)%></pre>
 <% end %>
 
 <% if stderr ~= "" then %>
     <h3><%:Standard Error%></h3>
-    <pre><%= stderr %></pre>
+    <pre><%=pcdata(stderr)%></pre>
 <% end %>
 
 <script>
