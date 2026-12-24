@@ -168,6 +168,12 @@ handle_prime(void)
 {
 	struct ead_msg_salt *sb = EAD_DATA(msg, salt);
 
+	if (ntohl(msg->len) < sizeof(struct ead_msg_salt))
+		return false;
+
+	if (sb->len > MAXSALTLEN || sb->prime >= t_getprecount())
+		return false;
+
 	salt.len = sb->len;
 	memcpy(salt.data, sb->salt, salt.len);
 
