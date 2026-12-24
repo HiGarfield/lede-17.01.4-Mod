@@ -137,15 +137,15 @@ local function parse_cmdline(cmdid, args)
 		local argv = parse_args(cmd.command)
 		local i, v
 
-		if cmd.param == "1" and args then
-			for i, v in ipairs(parse_args(luci.http.urldecode(args))) do
-				argv[#argv+1] = v
-			end
-		end
-
 		for i, v in ipairs(argv) do
 			if v:match("[^%w%.%-i/]") then
 				argv[i] = '"%s"' % v:gsub('"', '\\"')
+			end
+		end
+
+		if cmd.param == "1" and args then
+			for _, v in ipairs(parse_args(luci.http.urldecode(args))) do
+				argv[#argv+1] = '"%s"' % tostring(v):gsub('"', '\\"')
 			end
 		end
 
