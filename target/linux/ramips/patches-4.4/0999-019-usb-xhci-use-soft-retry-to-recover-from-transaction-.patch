@@ -17,7 +17,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
 
 --- a/drivers/usb/host/xhci-ring.c
 +++ b/drivers/usb/host/xhci-ring.c
-@@ -1150,6 +1150,10 @@
+@@ -1150,6 +1150,10 @@ static void xhci_handle_cmd_reset_ep(str
  		/* Clear our internal halted state */
  		xhci->devs[slot_id]->eps[ep_index].ep_state &= ~EP_HALTED;
  	}
@@ -28,7 +28,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  }
  
  static void xhci_handle_cmd_enable_slot(struct xhci_hcd *xhci, int slot_id,
-@@ -1784,7 +1788,8 @@
+@@ -1784,7 +1788,8 @@ struct xhci_segment *trb_in_td(struct xh
  
  static int xhci_cleanup_halted_endpoint(struct xhci_hcd *xhci,
  		unsigned int slot_id, unsigned int ep_index,
@@ -38,7 +38,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  {
  	struct xhci_virt_ep *ep = &xhci->devs[slot_id]->eps[ep_index];
  	struct xhci_command *command;
-@@ -1796,7 +1801,8 @@
+@@ -1796,7 +1801,8 @@ static int xhci_cleanup_halted_endpoint(
  
  	ep->stopped_stream = stream_id;
  
@@ -48,7 +48,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  	if (ret < 0) {
  		ep->stopped_stream = 0;
  		xhci_free_command(xhci, command);
-@@ -1806,7 +1812,9 @@
+@@ -1806,7 +1812,9 @@ static int xhci_cleanup_halted_endpoint(
  	/* Only mark the endpoint halted once the reset command is queued. */
  	ep->ep_state |= EP_HALTED;
  
@@ -59,7 +59,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  
  	ep->stopped_stream = 0;
  
-@@ -1902,7 +1910,7 @@
+@@ -1902,7 +1910,7 @@ static int finish_td(struct xhci_hcd *xh
  		 * The class driver clears the device side halt later.
  		 */
  		xhci_cleanup_halted_endpoint(xhci, slot_id, ep_index,
@@ -68,7 +68,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  	} else {
  		/* Update ring dequeue pointer */
  		while (ep_ring->dequeue != td->last_trb)
-@@ -2200,6 +2208,8 @@
+@@ -2200,6 +2208,8 @@ static int process_bulk_intr_td(struct x
  	struct xhci_ring *ep_ring;
  	union xhci_trb *cur_trb;
  	struct xhci_segment *cur_seg;
@@ -77,7 +77,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  	u32 trb_comp_code;
  
  	ep_ring = xhci_dma_to_transfer_ring(ep, le64_to_cpu(event->buffer));
-@@ -2207,6 +2217,7 @@
+@@ -2207,6 +2217,7 @@ static int process_bulk_intr_td(struct x
  
  	switch (trb_comp_code) {
  	case COMP_SUCCESS:
@@ -85,7 +85,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  		/* Double check that the HW transferred everything. */
  		if (event_trb != td->last_trb ||
  		    EVENT_TRB_LEN(le32_to_cpu(event->transfer_len)) != 0) {
-@@ -2229,6 +2240,34 @@
+@@ -2229,6 +2240,34 @@ static int process_bulk_intr_td(struct x
  		else
  			*status = 0;
  		break;
@@ -120,7 +120,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  	default:
  		/* Others already handled above */
  		break;
-@@ -4278,12 +4317,16 @@
+@@ -4278,12 +4317,16 @@ void xhci_queue_new_dequeue_state(struct
  }
  
  int xhci_queue_reset_ep(struct xhci_hcd *xhci, struct xhci_command *cmd,
@@ -140,7 +140,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  }
 --- a/drivers/usb/host/xhci.h
 +++ b/drivers/usb/host/xhci.h
-@@ -1270,6 +1270,13 @@
+@@ -1270,6 +1270,13 @@ union xhci_trb {
  #define TRB_EVAL_CONTEXT	13
  /* Reset Endpoint Command */
  #define TRB_RESET_EP		14
@@ -154,7 +154,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  /* Stop Transfer Ring Command */
  #define TRB_STOP_RING		15
  /* Set Transfer Ring Dequeue Pointer Command */
-@@ -1380,6 +1387,9 @@
+@@ -1380,6 +1387,9 @@ enum xhci_ring_type {
  	TYPE_EVENT,
  };
  
@@ -164,7 +164,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  struct xhci_ring {
  	struct xhci_segment	*first_seg;
  	struct xhci_segment	*last_seg;
-@@ -1402,6 +1412,7 @@
+@@ -1402,6 +1412,7 @@ struct xhci_ring {
  	unsigned int		num_trbs_free_temp;
  	enum xhci_ring_type	type;
  	bool			last_td_was_short;
@@ -172,7 +172,7 @@ Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
  	struct radix_tree_root	*trb_address_map;
  };
  
-@@ -1905,7 +1916,8 @@
+@@ -1905,7 +1916,8 @@ int xhci_queue_configure_endpoint(struct
  int xhci_queue_evaluate_context(struct xhci_hcd *xhci, struct xhci_command *cmd,
  		dma_addr_t in_ctx_ptr, u32 slot_id, bool command_must_succeed);
  int xhci_queue_reset_ep(struct xhci_hcd *xhci, struct xhci_command *cmd,

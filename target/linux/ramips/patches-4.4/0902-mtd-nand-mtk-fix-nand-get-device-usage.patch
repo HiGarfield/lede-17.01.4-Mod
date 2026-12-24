@@ -18,10 +18,9 @@ mtk_nand_block_markbad(), and return -EIO on remap failure instead of
 NAND_STATUS_FAIL, which is a positive value that can be mistaken for
 a bitflip count by the MTD core.
 ---
-diff --git a/drivers/mtd/nand/mtk_nand.c b/drivers/mtd/nand/mtk_nand.c
 --- a/drivers/mtd/nand/mtk_nand.c
 +++ b/drivers/mtd/nand/mtk_nand.c
-@@ -99,7 +99,7 @@
+@@ -99,7 +99,7 @@ static u8 *local_buffer_16_align;   // 1
  static u8 local_buffer[4096 + 512];
  
  extern void nand_release_device(struct mtd_info *mtd);
@@ -30,7 +29,7 @@ diff --git a/drivers/mtd/nand/mtk_nand.c b/drivers/mtd/nand/mtk_nand.c
  
  #if defined(MTK_NAND_BMT)
  static bmt_struct *g_bmt;
-@@ -1728,8 +1728,6 @@
+@@ -1728,8 +1728,6 @@ mtk_nand_block_markbad(struct mtd_info *
  	int ret;
  	int mapped_block = block;
  
@@ -39,7 +38,7 @@ diff --git a/drivers/mtd/nand/mtk_nand.c b/drivers/mtd/nand/mtk_nand.c
  #if defined(MTK_NAND_BMT)    
  	mapped_block = get_mapping_block_index(block);
  	ret = mtk_nand_block_markbad_hw(mtd, mapped_block << chip->phys_erase_shift);
-@@ -1738,13 +1736,11 @@
+@@ -1738,13 +1736,11 @@ mtk_nand_block_markbad(struct mtd_info *
  		mapped_block = block_remap(mtd, block);
  		if (mapped_block == -1) {
  			printk("NAND mark bad failed\n");
@@ -54,7 +53,7 @@ diff --git a/drivers/mtd/nand/mtk_nand.c b/drivers/mtd/nand/mtk_nand.c
  
  	return ret;
  }
-@@ -1842,7 +1838,7 @@
+@@ -1842,7 +1838,7 @@ mtk_nand_block_bad(struct mtd_info *mtd,
  
  	if (getchip) {
  		chipnr = (int)(ofs >> chip->chip_shift);

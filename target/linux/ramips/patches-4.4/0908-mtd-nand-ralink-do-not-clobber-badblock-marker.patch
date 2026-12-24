@@ -16,7 +16,7 @@ buffer read from the erased page.
 ---
 --- a/drivers/mtd/maps/ralink_nand.c
 +++ b/drivers/mtd/maps/ralink_nand.c
-@@ -1027,7 +1027,6 @@
+@@ -1027,7 +1027,6 @@ int nfc_write_page(struct ra_nand_chip *
  	use_gdma = flags & FLAG_USE_GDMA;
  	ecc_en = flags & FLAG_ECC_EN;
  

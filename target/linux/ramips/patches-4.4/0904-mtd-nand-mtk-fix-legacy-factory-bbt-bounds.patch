@@ -16,7 +16,7 @@ clamp the scan start to block 0.
 ---
 --- a/drivers/mtd/nand/mtk_nand.c
 +++ b/drivers/mtd/nand/mtk_nand.c
-@@ -2023,17 +2023,22 @@
+@@ -2023,17 +2023,22 @@ load_fact_bbt(struct mtd_info *mtd)
  {
  	struct nand_chip *chip = mtd->priv;
  	int i;
@@ -41,7 +41,7 @@ clamp the scan start to block 0.
  	{
  		if (read_fact_bbt(mtd, i << (chip->phys_erase_shift - chip->page_shift)) == 0)
  		{
-@@ -2278,8 +2283,8 @@
+@@ -2278,8 +2283,8 @@ mtk_nand_probe(struct platform_device *p
  		nand_disable_clock();
  		shift_on_bbt = 0;
  		if (load_fact_bbt(mtd) == 0) {

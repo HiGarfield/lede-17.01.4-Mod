@@ -12,7 +12,7 @@ global pointer first.
 ---
 --- a/drivers/mtd/maps/ralink_nand.c
 +++ b/drivers/mtd/maps/ralink_nand.c
-@@ -2138,12 +2138,13 @@
+@@ -2138,12 +2138,13 @@ static int
  mtk_nand_remove(struct platform_device *pdev)
  {
  	struct ra_nand_chip *ra;

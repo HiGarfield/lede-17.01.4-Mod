@@ -17,7 +17,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
 ---
 --- a/net/ipv4/icmp.c
 +++ b/net/ipv4/icmp.c
-@@ -246,7 +246,7 @@
+@@ -246,7 +246,7 @@ static struct {
  /**
   * icmp_global_allow - Are we allowed to send one more ICMP message ?
   *
@@ -26,7 +26,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
   * Returns false if we reached the limit and can not send another packet.
   * Note: called with BH disabled
   */
-@@ -273,7 +273,10 @@
+@@ -273,7 +273,10 @@ bool icmp_global_allow(void)
  	}
  	credit = min_t(u32, icmp_global.credit + incr, sysctl_icmp_msgs_burst);
  	if (credit) {
@@ -40,7 +40,7 @@ Signed-off-by: Jakub Kicinski <kuba@kernel.org>
  	icmp_global.credit = credit;
 --- a/Documentation/networking/ip-sysctl.txt
 +++ b/Documentation/networking/ip-sysctl.txt
-@@ -868,12 +868,14 @@
+@@ -868,12 +868,14 @@ icmp_ratelimit - INTEGER
  icmp_msgs_per_sec - INTEGER
  	Limit maximal number of ICMP packets sent per second from this host.
  	Only messages whose type matches icmp_ratemask (see below) are

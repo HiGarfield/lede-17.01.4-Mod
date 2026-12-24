@@ -13,7 +13,7 @@ the read-modify behavior of the generic NAND core (memset(databuf,
 ---
 --- a/drivers/mtd/maps/ralink_nand.c
 +++ b/drivers/mtd/maps/ralink_nand.c
-@@ -1599,6 +1599,8 @@
+@@ -1599,6 +1599,8 @@ static int nand_do_write_ops(struct ra_n
  		offs = addr & pagemask;
  		len = min_t(size_t, datalen, pagesize - offs);
  		if (data && len > 0) {

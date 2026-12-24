@@ -11,11 +11,9 @@ Based on the upstream patch titled 'usb: xhci-mtk: remove or operator for settin
  drivers/usb/host/xhci-mtk-sch.c | 4 ++--
  1 file changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/usb/host/xhci-mtk-sch.c b/drivers/usb/host/xhci-mtk-sch.c
-index bd21b66d..257ab117 100644
 --- a/drivers/usb/host/xhci-mtk-sch.c
 +++ b/drivers/usb/host/xhci-mtk-sch.c
-@@ -379,9 +379,9 @@ int xhci_mtk_add_ep_quirk(struct usb_hcd *hcd, struct usb_device *udev,
+@@ -379,9 +379,9 @@ int xhci_mtk_add_ep_quirk(struct usb_hcd
  	list_add_tail(&sch_ep->endpoint, &sch_bw->bw_ep_list);
  	sch_ep->ep = ep;
  
@@ -27,6 +25,3 @@ index bd21b66d..257ab117 100644
  		| EP_BREPEAT(sch_ep->repeat));
  
  	xhci_dbg(xhci, " PKTS:%x, CSCOUNT:%x, BM:%x, OFFSET:%x, REPEAT:%x\n",
--- 
-2.43.0
-

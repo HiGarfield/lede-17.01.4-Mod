@@ -10,7 +10,7 @@ Take the controller mutex around the check and propagate lock errors.
 ---
 --- a/drivers/mtd/maps/ralink_nand.c
 +++ b/drivers/mtd/maps/ralink_nand.c
-@@ -1852,10 +1852,19 @@
+@@ -1852,10 +1852,19 @@ ramtd_nand_writeoob(struct mtd_info *mtd
  static int
  ramtd_nand_block_isbad(struct mtd_info *mtd, loff_t offs)
  {

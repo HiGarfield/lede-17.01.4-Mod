@@ -34,7 +34,7 @@ are written.
 
 --- a/drivers/usb/host/xhci-mtk-sch.c
 +++ b/drivers/usb/host/xhci-mtk-sch.c
-@@ -357,8 +357,31 @@
+@@ -357,8 +357,31 @@ int xhci_mtk_add_ep_quirk(struct usb_hcd
  		GET_MAX_PACKET(usb_endpoint_maxp(&ep->desc)),
  		usb_endpoint_dir_in(&ep->desc), ep);
  
@@ -67,5 +67,3 @@ are written.
  
  	bw_index = get_bw_index(xhci, udev, ep);
  	sch_bw = &sch_array[bw_index];
--- 
-2.43.0

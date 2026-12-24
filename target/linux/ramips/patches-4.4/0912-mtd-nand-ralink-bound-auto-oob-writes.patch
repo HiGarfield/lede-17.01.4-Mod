@@ -14,7 +14,7 @@ the whole request instead of looping or overflowing.
 ---
 --- a/drivers/mtd/maps/ralink_nand.c
 +++ b/drivers/mtd/maps/ralink_nand.c
-@@ -1402,7 +1402,7 @@
+@@ -1402,7 +1402,7 @@ nand_write_oob_buf(struct ra_nand_chip *
  	switch(mode) {
  	case MTD_OPS_PLACE_OOB:
  	case MTD_OPS_RAW:
@@ -23,7 +23,7 @@ the whole request instead of looping or overflowing.
  			return -1;
  
  		size = min(size, oobsize - ooboffs);
-@@ -1411,9 +1411,10 @@
+@@ -1411,9 +1411,10 @@ nand_write_oob_buf(struct ra_nand_chip *
  		break;
  
  	case MTD_OPS_AUTO_OOB:
@@ -35,7 +35,7 @@ the whole request instead of looping or overflowing.
  		while (size) {
  			for(free = ra->oob->oobfree; free->length && size; free++) {
  				int wlen = free->length - woffs;
-@@ -1432,6 +1433,8 @@
+@@ -1432,6 +1433,8 @@ nand_write_oob_buf(struct ra_nand_chip *
  				size -= bytes;
  				retsize += bytes;
  			}
