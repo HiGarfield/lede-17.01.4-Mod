@@ -52,13 +52,24 @@ f_envload()
 
     # load uci config and check 'enabled' option
     #
-    option_cb()
-    {
-        local option="${1}"
-        local value="${2}"
-        eval "${option}=\"${value}\""
-    }
     config_load travelmate
+
+    config_get trm_enabled global trm_enabled 0
+    config_get trm_debug global trm_debug 0
+    config_get trm_automatic global trm_automatic 1
+    config_get trm_maxwait global trm_maxwait 30
+    config_get trm_maxretry global trm_maxretry 3
+    config_get trm_timeout global trm_timeout 60
+    config_get trm_iface global trm_iface ""
+    config_get trm_rtfile global trm_rtfile "/tmp/trm_runtime.json"
+    config_get trm_radio global trm_radio ""
+
+    case "${trm_enabled}" in ''|*[!0-9]*) trm_enabled=0;; esac
+    case "${trm_debug}" in ''|*[!0-9]*) trm_debug=0;; esac
+    case "${trm_automatic}" in ''|*[!0-9]*) trm_automatic=1;; esac
+    case "${trm_maxwait}" in ''|*[!0-9]*) trm_maxwait=30;; esac
+    case "${trm_maxretry}" in ''|*[!0-9]*) trm_maxretry=3;; esac
+    case "${trm_timeout}" in ''|*[!0-9]*) trm_timeout=60;; esac
 
     if [ ${trm_enabled} -ne 1 ]
     then
