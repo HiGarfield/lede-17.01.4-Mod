@@ -39,6 +39,34 @@ adb_cnt=""
 adb_rc=0
 adb_action="${1:-"start"}"
 adb_pidfile="/var/run/adblock.pid"
+adb_sources=""
+
+# assign a UCI option to a shell variable without evaluating its value
+#
+f_setvar()
+{
+	local __name="${1}"
+	local __value="${2}"
+	local __escaped
+
+	case "${__name}" in
+		adb_sources|adb_dnsdeny|adb_dnsallow)
+			return 0
+			;;
+		adb_*|enabled_*)
+			;;
+		*)
+			return 0
+			;;
+	esac
+	case "${__name}" in
+		*[!A-Za-z0-9_]*)
+			return 0
+			;;
+	esac
+	__escaped="$(printf '%s' "${__value}" | sed "s/'/'\\\\''/g")"
+	eval "${__name}='${__escaped}'"
+}
 
 # load adblock environment
 #
@@ -79,7 +107,7 @@ f_envload()
 			{
 				local option="${1}"
 				local value="${2}"
-				eval "${option}=\"${value}\""
+				f_setvar "${option}" "${value}"
 			}
 		else
 			reset_cb
@@ -91,13 +119,19 @@ f_envload()
 	parse_config()
 	{
 		local value opt section="${1}" options="enabled adb_src adb_src_rset adb_src_cat"
-		eval "adb_sources=\"${adb_sources} ${section}\""
+
+		case "${section}" in
+			''|*[!A-Za-z0-9_]*)
+				return 0
+				;;
+		esac
+		adb_sources="${adb_sources} ${section}"
 		for opt in ${options}
 		do
 			config_get value "${section}" "${opt}"
 			if [ -n "${value}" ]
 			then
-				eval "${opt}_${section}=\"${value}\""
+				f_setvar "${opt}_${section}" "${value}"
 			fi
 		done
 	}
