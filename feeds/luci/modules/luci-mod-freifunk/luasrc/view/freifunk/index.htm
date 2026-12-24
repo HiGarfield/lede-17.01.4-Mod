@@ -40,7 +40,7 @@ if DefaultText ~= "disabled" then
 	'<br />'..
 	translate("This is the access point")..
 	' '..
-	luci.sys.hostname()..
+	luci.util.pcdata(luci.sys.hostname() or "")..
 	'. '..
 	translate("It is operated by")..
 	' <a href="'..
