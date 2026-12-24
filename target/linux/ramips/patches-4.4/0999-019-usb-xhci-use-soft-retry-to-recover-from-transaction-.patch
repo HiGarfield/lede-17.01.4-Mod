@@ -7,17 +7,17 @@ Recover temporary bulk and interrupt transaction errors with a Reset Endpoint co
 
 Skip retry when the host or device is going away, recovery is already pending, the device is behind a TT, or the controller requires the reset-endpoint quirk. Allow at most three retries after consecutive transaction errors and reset the budget after a successful transfer.
 
+Keep EP_HALTED owned by the cleanup path: it is set only after the Reset Endpoint command has been queued and is not touched when queueing fails, so a failed recovery attempt never leaves the endpoint permanently blocked.
+
 Adapted from upstream commit f8f80be501aa2f10669585c3e328fad079d8cb3a.
 ---
- drivers/usb/host/xhci-ring.c | 53 ++++++++++++++++++++++++++++++++----
- drivers/usb/host/xhci.h      | 14 +++++++++-
- 2 files changed, 61 insertions(+), 6 deletions(-)
+ drivers/usb/host/xhci-ring.c | 53 ++++++++++++++++++++++++++++++++++++
+ drivers/usb/host/xhci.h      | 14 ++++++++++++++
+ 2 files changed, 66 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/usb/host/xhci-ring.c b/drivers/usb/host/xhci-ring.c
-index b56e2167..339940cf 100644
 --- a/drivers/usb/host/xhci-ring.c
 +++ b/drivers/usb/host/xhci-ring.c
-@@ -1150,6 +1150,10 @@ static void xhci_handle_cmd_reset_ep(struct xhci_hcd *xhci, int slot_id,
+@@ -1150,6 +1150,10 @@
  		/* Clear our internal halted state */
  		xhci->devs[slot_id]->eps[ep_index].ep_state &= ~EP_HALTED;
  	}
@@ -28,7 +28,7 @@ index b56e2167..339940cf 100644
  }
  
  static void xhci_handle_cmd_enable_slot(struct xhci_hcd *xhci, int slot_id,
-@@ -1784,7 +1788,8 @@ struct xhci_segment *trb_in_td(struct xhci_hcd *xhci,
+@@ -1784,7 +1788,8 @@
  
  static int xhci_cleanup_halted_endpoint(struct xhci_hcd *xhci,
  		unsigned int slot_id, unsigned int ep_index,
@@ -38,19 +38,19 @@ index b56e2167..339940cf 100644
  {
  	struct xhci_virt_ep *ep = &xhci->devs[slot_id]->eps[ep_index];
  	struct xhci_command *command;
-@@ -1799,7 +1804,8 @@ static int xhci_cleanup_halted_endpoint(struct xhci_hcd *xhci,
- 	ep->ep_state |= EP_HALTED;
+@@ -1796,7 +1801,8 @@
+ 
  	ep->stopped_stream = stream_id;
  
 -	ret = xhci_queue_reset_ep(xhci, command, slot_id, ep_index);
 +	ret = xhci_queue_reset_ep(xhci, command, slot_id, ep_index,
 +			reset_type);
  	if (ret < 0) {
- 		if (!was_halted)
- 			ep->ep_state &= ~EP_HALTED;
-@@ -1808,7 +1814,9 @@ static int xhci_cleanup_halted_endpoint(struct xhci_hcd *xhci,
- 		return ret;
- 	}
+ 		ep->stopped_stream = 0;
+ 		xhci_free_command(xhci, command);
+@@ -1806,7 +1812,9 @@
+ 	/* Only mark the endpoint halted once the reset command is queued. */
+ 	ep->ep_state |= EP_HALTED;
  
 -	xhci_cleanup_stalled_ring(xhci, ep_index, td);
 +	/* A soft reset preserves the TD for retry; a hard reset drops it. */
@@ -59,7 +59,7 @@ index b56e2167..339940cf 100644
  
  	ep->stopped_stream = 0;
  
-@@ -1904,7 +1912,7 @@ static int finish_td(struct xhci_hcd *xhci, struct xhci_td *td,
+@@ -1902,7 +1910,7 @@
  		 * The class driver clears the device side halt later.
  		 */
  		xhci_cleanup_halted_endpoint(xhci, slot_id, ep_index,
@@ -68,7 +68,7 @@ index b56e2167..339940cf 100644
  	} else {
  		/* Update ring dequeue pointer */
  		while (ep_ring->dequeue != td->last_trb)
-@@ -2202,6 +2210,8 @@ static int process_bulk_intr_td(struct xhci_hcd *xhci, struct xhci_td *td,
+@@ -2200,6 +2208,8 @@
  	struct xhci_ring *ep_ring;
  	union xhci_trb *cur_trb;
  	struct xhci_segment *cur_seg;
@@ -77,7 +77,7 @@ index b56e2167..339940cf 100644
  	u32 trb_comp_code;
  
  	ep_ring = xhci_dma_to_transfer_ring(ep, le64_to_cpu(event->buffer));
-@@ -2209,6 +2219,7 @@ static int process_bulk_intr_td(struct xhci_hcd *xhci, struct xhci_td *td,
+@@ -2207,6 +2217,7 @@
  
  	switch (trb_comp_code) {
  	case COMP_SUCCESS:
@@ -85,7 +85,7 @@ index b56e2167..339940cf 100644
  		/* Double check that the HW transferred everything. */
  		if (event_trb != td->last_trb ||
  		    EVENT_TRB_LEN(le32_to_cpu(event->transfer_len)) != 0) {
-@@ -2231,6 +2242,34 @@ static int process_bulk_intr_td(struct xhci_hcd *xhci, struct xhci_td *td,
+@@ -2229,6 +2240,34 @@
  		else
  			*status = 0;
  		break;
@@ -120,7 +120,7 @@ index b56e2167..339940cf 100644
  	default:
  		/* Others already handled above */
  		break;
-@@ -4280,12 +4319,16 @@ void xhci_queue_new_dequeue_state(struct xhci_hcd *xhci,
+@@ -4278,12 +4317,16 @@
  }
  
  int xhci_queue_reset_ep(struct xhci_hcd *xhci, struct xhci_command *cmd,
@@ -138,11 +138,9 @@ index b56e2167..339940cf 100644
  	return queue_command(xhci, cmd, 0, 0, 0,
  			trb_slot_id | trb_ep_index | type, false);
  }
-diff --git a/drivers/usb/host/xhci.h b/drivers/usb/host/xhci.h
-index 0ef9791a..b111f4ac 100644
 --- a/drivers/usb/host/xhci.h
 +++ b/drivers/usb/host/xhci.h
-@@ -1270,6 +1270,13 @@ union xhci_trb {
+@@ -1270,6 +1270,13 @@
  #define TRB_EVAL_CONTEXT	13
  /* Reset Endpoint Command */
  #define TRB_RESET_EP		14
@@ -156,7 +154,7 @@ index 0ef9791a..b111f4ac 100644
  /* Stop Transfer Ring Command */
  #define TRB_STOP_RING		15
  /* Set Transfer Ring Dequeue Pointer Command */
-@@ -1380,6 +1387,9 @@ enum xhci_ring_type {
+@@ -1380,6 +1387,9 @@
  	TYPE_EVENT,
  };
  
@@ -166,7 +164,7 @@ index 0ef9791a..b111f4ac 100644
  struct xhci_ring {
  	struct xhci_segment	*first_seg;
  	struct xhci_segment	*last_seg;
-@@ -1402,6 +1412,7 @@ struct xhci_ring {
+@@ -1402,6 +1412,7 @@
  	unsigned int		num_trbs_free_temp;
  	enum xhci_ring_type	type;
  	bool			last_td_was_short;
@@ -174,7 +172,7 @@ index 0ef9791a..b111f4ac 100644
  	struct radix_tree_root	*trb_address_map;
  };
  
-@@ -1905,7 +1916,8 @@ int xhci_queue_configure_endpoint(struct xhci_hcd *xhci,
+@@ -1905,7 +1916,8 @@
  int xhci_queue_evaluate_context(struct xhci_hcd *xhci, struct xhci_command *cmd,
  		dma_addr_t in_ctx_ptr, u32 slot_id, bool command_must_succeed);
  int xhci_queue_reset_ep(struct xhci_hcd *xhci, struct xhci_command *cmd,
@@ -184,6 +182,3 @@ index 0ef9791a..b111f4ac 100644
  int xhci_queue_reset_device(struct xhci_hcd *xhci, struct xhci_command *cmd,
  		u32 slot_id);
  void xhci_find_new_dequeue_state(struct xhci_hcd *xhci,
--- 
-2.43.0
-
