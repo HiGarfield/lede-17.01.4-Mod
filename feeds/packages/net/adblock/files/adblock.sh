@@ -213,6 +213,16 @@ f_envcheck()
 	adb_fetchparm="${adb_fetchparm:-"--no-cache --no-cookies --max-redirect=0 --timeout=10 --no-check-certificate -O"}"
 	ssl_lib="built-in"
 
+	# only allow known download utilities; a delegated config writer must
+	# not be able to point this at an arbitrary program such as a shell
+	case "${adb_fetchutil}" in
+		curl|wget|uclient-fetch)
+			;;
+		*)
+			adb_fetchutil=""
+			;;
+	esac
+
 	adb_fetchutil="$(command -v "${adb_fetchutil}")"
 
 	if [ ! -x "${adb_fetchutil}" ] || [ -z "${adb_fetchutil}" ] || [ -z "${adb_fetchparm}" ]
