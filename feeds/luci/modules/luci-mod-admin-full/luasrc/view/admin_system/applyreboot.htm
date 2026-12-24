@@ -6,7 +6,7 @@
 
 <html>
 	<head>
-		<title><%=luci.sys.hostname()%> - <% if title then %><%=title%><% else %><%:Rebooting...%><% end %></title>
+		<title><%=pcdata(luci.sys.hostname() or "?")%> - <% if title then %><%=title%><% else %><%:Rebooting...%><% end %></title>
 		<link rel="stylesheet" type="text/css" media="screen" href="<%=media%>/cascade.css" />
 		<script type="text/javascript" src="<%=resource%>/xhr.js"></script>
 		<script type="text/javascript">//<![CDATA[
