@@ -1,0 +1,60 @@
+From a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d30 Mon Sep 17 00:00:00 2001
+From: HiGarfield <HiGarfield@126.com>
+Date: Sat, 26 Dec 2026 00:35:00 +0800
+Subject: [PATCH] usb: clear hub port U1/U2 timeouts without CONFIG_PM
+
+When CONFIG_PM is disabled, usb_enable_lpm() and
+usb_unlocked_enable_lpm() are empty stubs, so the parent hub port U1/U2
+timeouts are never cleared even though LPM is disabled on the host
+controller.  Implement the stub path so SuperSpeed devices clear the
+parent hub port U1/U2 timeout registers through a zero timeout value.
+---
+--- a/drivers/usb/core/hub.c
++++ b/drivers/usb/core/hub.c
+@@ -4170,7 +4170,33 @@
+ }
+ EXPORT_SYMBOL_GPL(usb_disable_lpm);
+ 
+-void usb_enable_lpm(struct usb_device *udev) { }
++static void usb_clear_hub_port_lpm_timeouts(struct usb_device *udev)
++{
++	int ret;
++
++	if (!udev || !udev->parent || udev->speed < USB_SPEED_SUPER ||
++			udev->state < USB_STATE_DEFAULT)
++		return;
++
++	ret = set_port_feature(udev->parent,
++			USB_PORT_LPM_TIMEOUT(0) | udev->portnum,
++			USB_PORT_FEAT_U1_TIMEOUT);
++	if (ret < 0)
++		dev_dbg(&udev->dev, "failed to clear port U1 timeout %d\n",
++			ret);
++
++	ret = set_port_feature(udev->parent,
++			USB_PORT_LPM_TIMEOUT(0) | udev->portnum,
++			USB_PORT_FEAT_U2_TIMEOUT);
++	if (ret < 0)
++		dev_dbg(&udev->dev, "failed to clear port U2 timeout %d\n",
++			ret);
++}
++
++void usb_enable_lpm(struct usb_device *udev)
++{
++	usb_clear_hub_port_lpm_timeouts(udev);
++}
+ EXPORT_SYMBOL_GPL(usb_enable_lpm);
+ 
+ int usb_unlocked_disable_lpm(struct usb_device *udev)
+@@ -4179,7 +4205,10 @@
+ }
+ EXPORT_SYMBOL_GPL(usb_unlocked_disable_lpm);
+ 
+-void usb_unlocked_enable_lpm(struct usb_device *udev) { }
++void usb_unlocked_enable_lpm(struct usb_device *udev)
++{
++	usb_clear_hub_port_lpm_timeouts(udev);
++}
+ EXPORT_SYMBOL_GPL(usb_unlocked_enable_lpm);
+ 
+ int usb_disable_ltm(struct usb_device *udev)
