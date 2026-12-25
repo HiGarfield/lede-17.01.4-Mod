@@ -1,0 +1,196 @@
+From 9a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3 Mon Sep 17 00:00:00 2001
+From: HiGarfield <HiGarfield@126.com>
+Date: Sat, 26 Dec 2026 00:30:00 +0800
+Subject: [PATCH] usb: trace usb-storage timeout and xHCI cancellation
+
+A usb-storage transport error only shows the final device reset.  Log the
+bulk-only transport stage that failed, the URB or scatter-gather status, the
+scatter-gather cancellation status, and the SCSI timeout abort so a stalled
+command can be traced to its exact phase.
+
+When a timed-out URB is unlinked, also log the xHCI endpoint state, endpoint
+context reserved scheduling fields, transfer ring and event ring dequeue
+pointers, and controller status so a missing completion can be distinguished
+from an endpoint that the controller never scheduled.
+---
+--- a/drivers/usb/storage/transport.c
++++ b/drivers/usb/storage/transport.c
+@@ -177,6 +177,15 @@
+  
+ 	clear_bit(US_FLIDX_URB_ACTIVE, &us->dflags);
+ 
++	if (us->current_urb->status || timeleft <= 0 ||
++			test_bit(US_FLIDX_TIMED_OUT, &us->dflags))
++		dev_warn_ratelimited(&us->pusb_dev->dev,
++			"usb-storage: URB pipe %#x status %d xfer %u/%u timeleft %ld timed_out %d\n",
++			us->current_urb->pipe, us->current_urb->status,
++			us->current_urb->actual_length,
++			us->current_urb->transfer_buffer_length, timeleft,
++			test_bit(US_FLIDX_TIMED_OUT, &us->dflags));
++
+ 	if (timeleft <= 0) {
+ 		usb_stor_dbg(us, "%s -- cancelling URB\n",
+ 			     timeleft == 0 ? "Timeout" : "Signal");
+@@ -451,6 +460,13 @@
+ 	usb_sg_wait(&us->current_sg);
+ 	clear_bit(US_FLIDX_SG_ACTIVE, &us->dflags);
+ 
++	if (us->current_sg.status ||
++			test_bit(US_FLIDX_TIMED_OUT, &us->dflags))
++		dev_warn_ratelimited(&us->pusb_dev->dev,
++			"usb-storage: SG pipe %#x status %d xfer %u/%u timed_out %d\n",
++			pipe, us->current_sg.status, us->current_sg.bytes,
++			length, test_bit(US_FLIDX_TIMED_OUT, &us->dflags));
++
+ 	result = us->current_sg.status;
+ 	if (act_len)
+ 		*act_len = us->current_sg.bytes;
+@@ -881,6 +897,11 @@
+ 		"usb-storage: resetting device after transport error %d (cmd 0x%02x, result 0x%x)\n",
+ 		result, srb->cmnd[0], srb->result);
+ 
++	if (test_bit(US_FLIDX_TIMED_OUT, &us->dflags))
++		dev_warn_ratelimited(&us->pusb_dev->dev,
++			"usb-storage: command 0x%02x timed out\n",
++			srb->cmnd[0]);
++
+ 	/* Set the RESETTING bit, and clear the ABORTING bit so that
+ 	 * the reset may proceed. */
+ 	scsi_lock(us_to_host(us));
+@@ -1122,8 +1143,12 @@
+ 	result = usb_stor_bulk_transfer_buf(us, us->send_bulk_pipe,
+ 				bcb, cbwlen, NULL);
+ 	usb_stor_dbg(us, "Bulk command transfer result=%d\n", result);
+-	if (result != USB_STOR_XFER_GOOD)
++	if (result != USB_STOR_XFER_GOOD) {
++		dev_warn_ratelimited(&us->pusb_dev->dev,
++			"usb-storage: BOT command stage failed %d (cmd 0x%02x)\n",
++			result, srb->cmnd[0]);
+ 		return USB_STOR_TRANSPORT_ERROR;
++	}
+ 
+ 	/* DATA STAGE */
+ 	/* send/receive data payload, if there is any */
+@@ -1139,8 +1164,13 @@
+ 				us->recv_bulk_pipe : us->send_bulk_pipe;
+ 		result = usb_stor_bulk_srb(us, pipe, srb);
+ 		usb_stor_dbg(us, "Bulk data transfer result 0x%x\n", result);
+-		if (result == USB_STOR_XFER_ERROR)
++		if (result == USB_STOR_XFER_ERROR) {
++			dev_warn_ratelimited(&us->pusb_dev->dev,
++				"usb-storage: BOT data stage failed %d (cmd 0x%02x len %u resid %u)\n",
++				result, srb->cmnd[0], transfer_length,
++				scsi_get_resid(srb));
+ 			return USB_STOR_TRANSPORT_ERROR;
++		}
+ 
+ 		/* If the device tried to send back more data than the
+ 		 * amount requested, the spec requires us to transfer
+@@ -1207,8 +1237,12 @@
+ 
+ 	/* if we still have a failure at this point, we're in trouble */
+ 	usb_stor_dbg(us, "Bulk status result = %d\n", result);
+-	if (result != USB_STOR_XFER_GOOD)
++	if (result != USB_STOR_XFER_GOOD) {
++		dev_warn_ratelimited(&us->pusb_dev->dev,
++			"usb-storage: BOT status stage failed %d (cmd 0x%02x cswlen %u)\n",
++			result, srb->cmnd[0], cswlen);
+ 		return USB_STOR_TRANSPORT_ERROR;
++	}
+ 
+  skipped_data_phase:
+ 	/* check bulk status */
+@@ -1218,7 +1252,9 @@
+ 		     residue, bcs->Status);
+ 	if (!(bcs->Tag == us->tag || (us->fflags & US_FL_BULK_IGNORE_TAG)) ||
+ 		bcs->Status > US_BULK_STAT_PHASE) {
+-		usb_stor_dbg(us, "Bulk logical error\n");
++		dev_warn_ratelimited(&us->pusb_dev->dev,
++			"usb-storage: BOT CSW logical error (cmd 0x%02x tag 0x%x expected 0x%x status 0x%x)\n",
++			srb->cmnd[0], bcs->Tag, us->tag, bcs->Status);
+ 		return USB_STOR_TRANSPORT_ERROR;
+ 	}
+ 
+@@ -1232,9 +1268,10 @@
+ 			usb_stor_dbg(us, "Learnt BCS signature 0x%08X\n",
+ 				     le32_to_cpu(us->bcs_signature));
+ 	} else if (bcs->Signature != us->bcs_signature) {
+-		usb_stor_dbg(us, "Signature mismatch: got %08X, expecting %08X\n",
+-			     le32_to_cpu(bcs->Signature),
+-			     le32_to_cpu(us->bcs_signature));
++		dev_warn_ratelimited(&us->pusb_dev->dev,
++			"usb-storage: BOT CSW signature mismatch (got 0x%08x expected 0x%08x)\n",
++			le32_to_cpu(bcs->Signature),
++			le32_to_cpu(us->bcs_signature));
+ 		return USB_STOR_TRANSPORT_ERROR;
+ 	}
+ 
+@@ -1283,10 +1320,16 @@
+ 			/* phase error -- note that a transport reset will be
+ 			 * invoked by the invoke_transport() function
+ 			 */
++			dev_warn_ratelimited(&us->pusb_dev->dev,
++				"usb-storage: BOT phase error (cmd 0x%02x)\n",
++				srb->cmnd[0]);
+ 			return USB_STOR_TRANSPORT_ERROR;
+ 	}
+ 
+ 	/* we should never get here, but if we do, we're in trouble */
++	dev_warn_ratelimited(&us->pusb_dev->dev,
++		"usb-storage: BOT unknown CSW status 0x%x (cmd 0x%02x)\n",
++		bcs->Status, srb->cmnd[0]);
+ 	return USB_STOR_TRANSPORT_ERROR;
+ }
+ EXPORT_SYMBOL_GPL(usb_stor_Bulk_transport);
+--- a/drivers/usb/storage/scsiglue.c
++++ b/drivers/usb/storage/scsiglue.c
+@@ -391,6 +391,10 @@
+ 	 * with the reset).  Note that we must retain the host lock while
+ 	 * calling usb_stor_stop_transport(); otherwise it might interfere
+ 	 * with an auto-reset that begins as soon as we release the lock. */
++	dev_warn_ratelimited(&us->pusb_dev->dev,
++		"usb-storage: aborting timed-out command 0x%02x\n",
++		srb->cmnd[0]);
++
+ 	set_bit(US_FLIDX_TIMED_OUT, &us->dflags);
+ 	if (!test_bit(US_FLIDX_RESETTING, &us->dflags)) {
+ 		set_bit(US_FLIDX_ABORTING, &us->dflags);
+--- a/drivers/usb/host/xhci.c
++++ b/drivers/usb/host/xhci.c
+@@ -1582,7 +1582,11 @@
+ 	unsigned int ep_index;
+ 	struct xhci_ring *ep_ring;
+ 	struct xhci_virt_ep *ep;
++	struct xhci_ep_ctx *ep_ctx;
+ 	struct xhci_command *command;
++	dma_addr_t ep_deq;
++	u64 erdp;
++	u32 sts;
+ 
+ 	xhci = hcd_to_xhci(hcd);
+ 	spin_lock_irqsave(&xhci->lock, flags);
+@@ -1620,6 +1624,24 @@
+ 		goto done;
+ 	}
+ 
++	ep_ctx = xhci_get_ep_ctx(xhci,
++			xhci->devs[urb->dev->slot_id]->out_ctx, ep_index);
++	ep_deq = xhci_trb_virt_to_dma(ep_ring->deq_seg, ep_ring->dequeue);
++	erdp = xhci_read_64(xhci, &xhci->ir_set->erst_dequeue);
++	sts = readl(&xhci->op_regs->status);
++	xhci_warn_ratelimited(xhci,
++		"urb_dequeue: slot %u ep %u status %d urb %u/%u ep_state %#x hw_ep_state %u rsv %#x/%#x ctx_deq %llx ep_deq %llx erdp %llx sts %#x\n",
++		urb->dev->slot_id, ep_index + 1, status,
++		urb->actual_length, urb->transfer_buffer_length,
++		ep->ep_state,
++		le32_to_cpu(ep_ctx->ep_info) & EP_STATE_MASK,
++		le32_to_cpu(ep_ctx->reserved[0]),
++		le32_to_cpu(ep_ctx->reserved[1]),
++		(unsigned long long)le64_to_cpu(ep_ctx->deq),
++		(unsigned long long)ep_deq,
++		(unsigned long long)(erdp & ~ERST_PTR_MASK),
++		sts);
++
+ 	urb_priv = urb->hcpriv;
+ 	i = urb_priv->td_cnt;
+ 	if (i < urb_priv->length)
