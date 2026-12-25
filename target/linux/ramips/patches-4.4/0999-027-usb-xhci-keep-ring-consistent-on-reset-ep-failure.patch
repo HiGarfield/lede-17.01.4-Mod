@@ -1,0 +1,49 @@
+From 6e3f4a9b0c2d5e8f1a3b4c5d6e7f8091a2b3c4d5 Mon Sep 17 00:00:00 2001
+From: HiGarfield <HiGarfield@126.com>
+Date: Fri, 25 Dec 2026 16:40:00 +0800
+Subject: [PATCH] usb: xhci: keep ring consistent on Reset Endpoint failure
+
+When a halted endpoint cannot queue a Reset Endpoint command (for
+example under memory pressure or a full command ring), the cleanup
+returns an error without advancing the software transfer ring.  The
+failed TD is then given back and freed while the ring dequeue pointer
+still references its TRBs, so a later doorbell or recovery can consume
+stale descriptors.
+
+Move the software dequeue pointer past the failed TD even when the
+Reset Endpoint command cannot be queued.  The hardware endpoint remains
+halted and is recovered through the normal USB core device reset path.
+---
+--- a/drivers/usb/host/xhci-ring.c
++++ b/drivers/usb/host/xhci-ring.c
+--- a/drivers/usb/host/xhci-ring.c
++++ b/drivers/usb/host/xhci-ring.c
+@@ -1907,13 +1907,25 @@
+ 	if (trb_comp_code == COMP_STALL ||
+ 		xhci_requires_manual_halt_cleanup(xhci, ep_ctx,
+ 						trb_comp_code)) {
+-		/* Issue a reset endpoint command to clear the host side
++		/*
++		 * Issue a reset endpoint command to clear the host side
+ 		 * halt, followed by a set dequeue command to move the
+ 		 * dequeue pointer past the TD.
+ 		 * The class driver clears the device side halt later.
+ 		 */
+-		xhci_cleanup_halted_endpoint(xhci, slot_id, ep_index,
+-					ep_ring->stream_id, td, EP_HARD_RESET);
++		if (xhci_cleanup_halted_endpoint(xhci, slot_id, ep_index,
++					ep_ring->stream_id, td,
++					EP_HARD_RESET) < 0) {
++			/*
++			 * The reset command could not be queued.  Keep the
++			 * software ring consistent by moving its dequeue
++			 * past this TD; the endpoint stays halted and the
++			 * USB core recovers it through a device reset.
++			 */
++			while (ep_ring->dequeue != td->last_trb)
++				inc_deq(xhci, ep_ring);
++			inc_deq(xhci, ep_ring);
++		}
+ 	} else {
+ 		/* Update ring dequeue pointer */
+ 		while (ep_ring->dequeue != td->last_trb)
