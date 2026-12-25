@@ -1,0 +1,74 @@
+From 4c1f2a7b9d3e5f60718293a4b5c6d7e8f9012345 Mon Sep 17 00:00:00 2001
+From: HiGarfield <HiGarfield@126.com>
+Date: Fri, 25 Dec 2026 16:30:00 +0800
+Subject: [PATCH] usb: xhci-mtk: set default scheduler fields for all endpoints
+
+The MediaTek xHCI controller stores scheduler parameters in the reserved
+DWords of every endpoint context.  The vendor bootloader initializes all
+endpoint contexts with EP_BPKTS(1) and EP_BBM(1), but the Linux driver
+only writes these fields for periodic endpoints that take part in
+software bandwidth accounting.
+
+Once a periodic endpoint enables the internal scheduler on a root port
+(for example the status-change interrupt endpoint of a SuperSpeed hub),
+an endpoint with EP_BPKTS == 0 is treated as having zero packets to
+transfer.  Bulk and control endpoints behind that hub then fail with
+COMP_TX_ERR under sustained load and trigger repeated SuperSpeed device
+resets.  Directly attached storage only has bulk endpoints, so the
+scheduler is never enabled and the same disk remains stable.
+
+Program the minimum valid scheduler fields for every endpoint that
+bypasses bandwidth accounting: EP_BPKTS(1) for periodic endpoints that
+are scheduled directly by the root hub, and EP_BPKTS(1) | EP_BBM(1) for
+bulk and control endpoints.  Clear reserved[1] as well so stale offset
+or repeat values cannot survive endpoint reconfiguration.
+---
+--- a/drivers/usb/host/xhci-mtk-sch.c
++++ b/drivers/usb/host/xhci-mtk-sch.c
+--- a/drivers/usb/host/xhci-mtk-sch.c
++++ b/drivers/usb/host/xhci-mtk-sch.c
+@@ -359,27 +359,24 @@
+ 
+ 	if (!need_bw_sch(ep, udev->speed, slot_ctx->tt_info & TT_SLOT)) {
+ 		/*
+-		 * On SS, the MTK controller's internal scheduler requires
+-		 * a non-zero EP_BPKTS value for every endpoint, including
+-		 * bulk and control.  When a periodic endpoint (e.g. a SS
+-		 * hub's status interrupt endpoint) is present on the same
+-		 * root port, the scheduler becomes active for that port and
+-		 * treats EP_BPKTS == 0 as "zero packets to transfer",
+-		 * effectively blocking the endpoint.  Under high load this
+-		 * manifests as COMP_TX_ERR on the bulk endpoint of a hard
+-		 * drive attached behind a SS hub, leading to frequent device
+-		 * resets.  Set the minimum required scheduling fields so the
+-		 * controller can always schedule these endpoints correctly.
++		 * Endpoints that bypass software bandwidth accounting must
++		 * still carry valid scheduling parameters for the MTK
++		 * controller's internal scheduler.  The vendor bootloader
++		 * programs EP_BPKTS(1) and EP_BBM(1) for every endpoint.
++		 * Once a periodic endpoint (for example a SuperSpeed hub's
++		 * status interrupt endpoint) enables scheduling on a root
++		 * port, an endpoint with EP_BPKTS == 0 is treated as having
++		 * zero packets to transfer.  This stalls bulk and control
++		 * endpoints under load (COMP_TX_ERR) and leads to repeated
++		 * device resets when storage is attached behind a hub.
+ 		 */
+-		if (udev->speed == USB_SPEED_SUPER &&
+-		    !usb_endpoint_xfer_isoc(&ep->desc) &&
+-		    !usb_endpoint_xfer_int(&ep->desc)) {
+-			u32 max_burst =
+-				CTX_TO_MAX_BURST(le32_to_cpu(ep_ctx->ep_info2));
+-			ep_ctx->reserved[0] = cpu_to_le32(
+-				EP_BPKTS(max_burst + 1) | EP_BBM(1));
+-			ep_ctx->reserved[1] = 0;
+-		}
++		if (usb_endpoint_xfer_int(&ep->desc) ||
++		    usb_endpoint_xfer_isoc(&ep->desc))
++			ep_ctx->reserved[0] = cpu_to_le32(EP_BPKTS(1));
++		else
++			ep_ctx->reserved[0] = cpu_to_le32(EP_BPKTS(1) |
++							EP_BBM(1));
++		ep_ctx->reserved[1] = 0;
+ 		return 0;
+ 	}
+ 
