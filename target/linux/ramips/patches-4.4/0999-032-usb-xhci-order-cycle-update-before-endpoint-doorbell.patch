@@ -1,0 +1,32 @@
+From b1c2d3e4f5a60718293a4b5c6d7e8f9012345a60 Mon Sep 17 00:00:00 2001
+From: HiGarfield <HiGarfield@126.com>
+Date: Sat, 26 Dec 2026 01:00:00 +0800
+Subject: [PATCH] usb: xhci: order cycle update before endpoint doorbell
+
+The controller can fetch an endpoint transfer ring immediately after the
+doorbell write.  On weakly ordered CPUs, such as MIPS, the final cycle bit
+update to the first TD TRB can still be pending when the doorbell MMIO
+write reaches the controller, so the controller sees the old cycle bit and
+skips the TD until a later request rings the doorbell again.
+
+Under heavy bus load this leaves a submitted bulk request with no
+completion event; usb-storage then hits its SCSI timeout, aborts the
+command and resets the device.  Add a write barrier after updating the
+first TRB cycle bit and before ringing the endpoint doorbell.
+---
+--- a/drivers/usb/host/xhci-ring.c
++++ b/drivers/usb/host/xhci-ring.c
+@@ -3188,6 +3188,13 @@
+ 		start_trb->field[3] |= cpu_to_le32(start_cycle);
+ 	else
+ 		start_trb->field[3] &= cpu_to_le32(~TRB_CYCLE);
++	/*
++	 * Ensure the cycle bit update above reaches memory before the doorbell
++	 * write lets the controller fetch the transfer ring.  On weakly
++	 * ordered CPUs the doorbell can otherwise overtake the cycle write,
++	 * and the controller skips the TD until another request is queued.
++	 */
++	wmb();
+ 	xhci_ring_ep_doorbell(xhci, slot_id, ep_index, stream_id);
+ }
+ 
