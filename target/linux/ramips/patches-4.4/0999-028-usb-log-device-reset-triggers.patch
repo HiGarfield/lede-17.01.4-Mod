@@ -1,0 +1,94 @@
+From 7f4a5b8c9d1e2f3a4b5c6d7e8f9a0b1c2d3e4f50 Mon Sep 17 00:00:00 2001
+From: HiGarfield <HiGarfield@126.com>
+Date: Fri, 25 Dec 2026 17:00:00 +0800
+Subject: [PATCH] usb: log device reset triggers and link errors
+
+A single "reset SuperSpeed USB device" line does not say whether the
+reset came from xHCI transfer recovery, a USB3 link state error on a
+hub port, or usb-storage transport error recovery.
+
+Log USB3 link state errors before the hub driver resets a device or
+port, log entry to usb_reset_device(), and log transport errors that
+make usb-storage reset the device.  Also report endpoint STALL,
+BABBLE and device error completion codes at warning level instead of
+only at dynamic debug level.
+---
+--- a/drivers/usb/host/xhci-ring.c
++++ b/drivers/usb/host/xhci-ring.c
+@@ -2483,7 +2483,9 @@
+ 		xhci_dbg(xhci, "Stopped with short packet transfer detected\n");
+ 		break;
+ 	case COMP_STALL:
+-		xhci_dbg(xhci, "Stalled endpoint\n");
++		xhci_warn_ratelimited(xhci,
++			"Stalled endpoint: slot %d ep %d\n",
++			slot_id, ep_index + 1);
+ 		status = -EPIPE;
+ 		break;
+ 	case COMP_TRB_ERR:
+@@ -2498,7 +2500,9 @@
+ 		status = -EPROTO;
+ 		break;
+ 	case COMP_BABBLE:
+-		xhci_dbg(xhci, "Babble error on endpoint\n");
++		xhci_warn_ratelimited(xhci,
++			"Babble error on endpoint: slot %d ep %d\n",
++			slot_id, ep_index + 1);
+ 		status = -EOVERFLOW;
+ 		break;
+ 	case COMP_DB_ERR:
+@@ -2533,7 +2537,9 @@
+ 				 ep_index);
+ 		goto cleanup;
+ 	case COMP_DEV_ERR:
+-		xhci_warn(xhci, "WARN: detect an incompatible device");
++		xhci_warn_ratelimited(xhci,
++			"Device error on endpoint: slot %d ep %d\n",
++			slot_id, ep_index + 1);
+ 		status = -EPROTO;
+ 		break;
+ 	case COMP_MISSED_INT:
+--- a/drivers/usb/core/hub.c
++++ b/drivers/usb/core/hub.c
+@@ -5243,12 +5243,16 @@
+ 			continue;
+ 		} else if (!udev || !(portstatus & USB_PORT_STAT_CONNECTION)
+ 				|| udev->state == USB_STATE_NOTATTACHED) {
+-			dev_dbg(&port_dev->dev, "do warm reset, port only\n");
++			dev_warn_ratelimited(&port_dev->dev,
++				"USB3 link state error (portstatus 0x%04x), resetting port\n",
++				portstatus);
+ 			if (hub_port_reset(hub, port1, NULL,
+ 					HUB_BH_RESET_TIME, true) < 0)
+ 				hub_port_disable(hub, port1, 1);
+ 		} else {
+-			dev_dbg(&port_dev->dev, "do warm reset, full device\n");
++			dev_warn_ratelimited(&port_dev->dev,
++				"USB3 link state error (portstatus 0x%04x portchange 0x%04x), resetting device\n",
++				portstatus, portchange);
+ 			usb_unlock_port(port_dev);
+ 			usb_lock_device(udev);
+ 			usb_reset_device(udev);
+@@ -5665,6 +5669,9 @@
+ 
+ 	port_dev = hub->ports[udev->portnum - 1];
+ 
++	dev_info(&udev->dev, "usb_reset_device: speed=%s state=%d\n",
++		 usb_speed_string(udev->speed), udev->state);
++
+ 	/*
+ 	 * Don't allocate memory with GFP_KERNEL in current
+ 	 * context to avoid possible deadlock if usb mass
+--- a/drivers/usb/storage/transport.c
++++ b/drivers/usb/storage/transport.c
+@@ -877,6 +877,10 @@
+ 	 * device reset. */
+   Handle_Errors:
+ 
++	dev_warn_ratelimited(&us->pusb_dev->dev,
++		"usb-storage: resetting device after transport error %d (cmd 0x%02x, result 0x%x)\n",
++		result, srb->cmnd[0], srb->result);
++
+ 	/* Set the RESETTING bit, and clear the ABORTING bit so that
+ 	 * the reset may proceed. */
+ 	scsi_lock(us_to_host(us));
