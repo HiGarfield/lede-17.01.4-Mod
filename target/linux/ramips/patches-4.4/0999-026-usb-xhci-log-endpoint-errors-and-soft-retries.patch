@@ -1,0 +1,79 @@
+From 5d2e3f8a0b1c4d6e7f8091a2b3c4d5e6f7081920 Mon Sep 17 00:00:00 2001
+From: HiGarfield <HiGarfield@126.com>
+Date: Fri, 25 Dec 2026 16:35:00 +0800
+Subject: [PATCH] usb: xhci: log endpoint errors and soft retries
+
+Transfer errors and soft retry recovery only used xhci_dbg(), so a
+failure that ends in a USB core device reset leaves no xHCI error in
+the kernel log without dynamic debug enabled.  Emit rate-limited
+warnings with the slot, endpoint and completion code when a transfer
+error occurs, when a soft retry is attempted or exhausted, and when a
+Reset Endpoint command cannot be queued.
+---
+--- a/drivers/usb/host/xhci-ring.c
++++ b/drivers/usb/host/xhci-ring.c
+--- a/drivers/usb/host/xhci-ring.c
++++ b/drivers/usb/host/xhci-ring.c
+@@ -1806,6 +1806,9 @@
+ 	if (ret < 0) {
+ 		ep->stopped_stream = 0;
+ 		xhci_free_command(xhci, command);
++		xhci_warn_ratelimited(xhci,
++			"Failed to queue Reset Endpoint for slot %d ep %d: %d\n",
++			slot_id, ep_index + 1, ret);
+ 		return ret;
+ 	}
+ 
+@@ -2211,6 +2214,7 @@
+ 	struct xhci_slot_ctx *slot_ctx;
+ 	unsigned int slot_id, ep_index;
+ 	u32 trb_comp_code;
++	int ret;
+ 
+ 	ep_ring = xhci_dma_to_transfer_ring(ep, le64_to_cpu(event->buffer));
+ 	trb_comp_code = GET_COMP_CODE(le32_to_cpu(event->transfer_len));
+@@ -2261,13 +2265,28 @@
+ 
+ 		slot_ctx = xhci_get_slot_ctx(xhci,
+ 				xhci->devs[slot_id]->out_ctx);
+-		if ((xhci->quirks & XHCI_RESET_EP_QUIRK) ||
+-				(ep_ring->err_count++ >= MAX_SOFT_RETRY) ||
+-				(le32_to_cpu(slot_ctx->tt_info) & TT_SLOT))
++		if (xhci->quirks & XHCI_RESET_EP_QUIRK)
+ 			break;
+-		if (xhci_cleanup_halted_endpoint(xhci, slot_id, ep_index,
+-				ep_ring->stream_id, td, EP_SOFT_RESET) < 0)
++		if (ep_ring->err_count++ >= MAX_SOFT_RETRY) {
++			xhci_warn_ratelimited(xhci,
++				"Soft retry budget exhausted on slot %d ep %d\n",
++				slot_id, ep_index + 1);
++			break;
++		}
++		if (le32_to_cpu(slot_ctx->tt_info) & TT_SLOT)
+ 			break;
++		xhci_warn_ratelimited(xhci,
++			"Soft retry %u/%u on slot %d ep %d after TX error\n",
++			ep_ring->err_count, MAX_SOFT_RETRY,
++			slot_id, ep_index + 1);
++		ret = xhci_cleanup_halted_endpoint(xhci, slot_id, ep_index,
++				ep_ring->stream_id, td, EP_SOFT_RESET);
++		if (ret < 0) {
++			xhci_warn_ratelimited(xhci,
++				"Soft retry failed on slot %d ep %d: %d\n",
++				slot_id, ep_index + 1, ret);
++			break;
++		}
+ 		*status = 0;
+ 		return 0;
+ 	default:
+@@ -2461,7 +2480,9 @@
+ 		break;
+ 	case COMP_SPLIT_ERR:
+ 	case COMP_TX_ERR:
+-		xhci_dbg(xhci, "Transfer error on endpoint\n");
++		xhci_warn_ratelimited(xhci,
++			"Transfer error on endpoint: slot %d ep %d completion %u\n",
++			slot_id, ep_index + 1, trb_comp_code);
+ 		status = -EPROTO;
+ 		break;
+ 	case COMP_BABBLE:
