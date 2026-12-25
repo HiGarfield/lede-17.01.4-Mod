@@ -1,0 +1,25 @@
+From c2d3e4f5a6b708192a3b4c5d6e7f8091a2b3c4d5 Mon Sep 17 00:00:00 2001
+From: HiGarfield <HiGarfield@126.com>
+Date: Sat, 26 Dec 2026 01:05:00 +0800
+Subject: [PATCH] usb: xhci: order command ring writes before doorbell
+
+Command TRBs and link TRB cycle toggles are written to the command ring
+just before xhci_ring_cmd_db() writes the command doorbell.  Add a write
+barrier before the doorbell so weakly ordered CPUs cannot let the
+controller parse the command ring before the final cycle bit write is
+visible.
+---
+--- a/drivers/usb/host/xhci-ring.c
++++ b/drivers/usb/host/xhci-ring.c
+@@ -276,6 +276,11 @@
+ 		return;
+ 
+ 	xhci_dbg(xhci, "// Ding dong!\n");
++	/*
++	 * Order the command ring TRB writes, including the cycle bit, before
++	 * the doorbell lets the controller start parsing the ring.
++	 */
++	wmb();
+ 	writel(DB_VALUE_HOST, &xhci->dba->doorbell[0]);
+ 	/* Flush PCI posted writes */
+ 	readl(&xhci->dba->doorbell[0]);
