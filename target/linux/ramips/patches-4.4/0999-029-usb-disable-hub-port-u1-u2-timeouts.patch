@@ -1,0 +1,67 @@
+From 8a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a30 Mon Sep 17 00:00:00 2001
+From: HiGarfield <HiGarfield@126.com>
+Date: Fri, 25 Dec 2026 17:05:00 +0800
+Subject: [PATCH] usb: clear parent hub U1/U2 timeouts when LPM is disabled
+
+Devices whose LPM capability is disabled return early from
+usb_enable_lpm() without programming the parent hub port U1/U2 timeout
+registers.  When the host controller refuses hub-initiated LPM,
+usb_enable_link_state() also returns early without clearing the port.
+On MediaTek MT7621 with an external SuperSpeed hub, stale or non-zero
+downstream port timeouts can let the hub-to-device link enter U1/U2
+under high load, leading to SS.Inactive link errors and repeated
+SuperSpeed device resets.
+
+Clear the U1/U2 timeouts on the parent hub port (root hub or external
+hub) for every SuperSpeed device when LPM is disabled, and clear them
+at the start of each link state enable attempt so every early return
+leaves the port timeout at zero.  A timeout value of zero disables the
+hub port inactivity timers, also covering the root port PORTPMSC
+registers through xhci_hub_control().
+---
+--- a/drivers/usb/core/hub.c
++++ b/drivers/usb/core/hub.c
+@@ -3890,6 +3890,14 @@
+ 	__u8 u1_mel = udev->bos->ss_cap->bU1devExitLat;
+ 	__le16 u2_mel = udev->bos->ss_cap->bU2DevExitLat;
+ 
++	/*
++	 * Clear any stale hub port timeout for this link state first.  If
++	 * the state cannot be enabled below (HCD policy, zero exit latency
++	 * or SET_SEL failure), the port must stay at timeout zero so the
++	 * hub cannot initiate U1/U2 on a link Linux left disabled.
++	 */
++	usb_set_lpm_timeout(udev, state, 0);
++
+ 	/* If the device says it doesn't have *any* exit latency to come out of
+ 	 * U1 or U2, it's probably lying.  Assume it doesn't implement that link
+ 	 * state.
+@@ -4077,11 +4085,23 @@
+ {
+ 	struct usb_hcd *hcd;
+ 
+-	if (!udev || !udev->parent ||
+-			udev->speed < USB_SPEED_SUPER ||
+-			!udev->lpm_capable ||
+-			udev->state < USB_STATE_DEFAULT)
++	if (!udev || !udev->parent || udev->speed < USB_SPEED_SUPER)
+ 		return;
+ 
++	if (!udev->lpm_capable || udev->state < USB_STATE_DEFAULT) {
++		/*
++		 * LPM is disabled for this device.  Explicitly clear the
++		 * U1/U2 timeouts on its parent hub port so stale timeout
++		 * values cannot make a SuperSpeed link enter U1/U2 under
++		 * load, which causes link errors and device resets behind
++		 * an external hub.  A timeout of zero disables the timer.
++		 */
++		if (udev->state >= USB_STATE_DEFAULT) {
++			usb_set_lpm_timeout(udev, USB3_LPM_U1, 0);
++			usb_set_lpm_timeout(udev, USB3_LPM_U2, 0);
++		}
++		return;
++	}
++
+ 	udev->lpm_disable_count--;
+ 	hcd = bus_to_hcd(udev->bus);
+ 	/* Double check that we can both enable and disable LPM.
