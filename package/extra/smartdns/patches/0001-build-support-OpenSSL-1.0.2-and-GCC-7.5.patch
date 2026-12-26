@@ -364,7 +364,7 @@ Verified against OpenSSL 1.0.2u/1.1.1w/3.0.13 and gcc-11..16 + clang-17/18.
  #include <signal.h>
  #include <stdio.h>
  #include <stdlib.h>
-@@ -489,19 +488,20 @@ int smartdns_get_cert(char *key, char *c
+@@ -490,19 +489,20 @@ int smartdns_get_cert(char *key, char *c
  
  static int _smartdns_init_ssl(void)
  {
