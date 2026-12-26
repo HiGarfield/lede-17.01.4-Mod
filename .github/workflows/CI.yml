@@ -351,8 +351,7 @@ jobs:
           set -euo pipefail
           mkdir -p out
           for f in bin/targets/*/*/*-factory.bin \
-                   bin/targets/*/*/*-sysupgrade.bin \
-                   bin/targets/*/*/*-initramfs-kernel.bin; do
+                   bin/targets/*/*/*-sysupgrade.bin; do
             [ -f "${f}" ] || continue
             cp -u -f "${f}" out/
           done
