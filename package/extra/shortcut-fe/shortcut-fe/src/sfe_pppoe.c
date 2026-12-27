@@ -317,6 +317,15 @@ static void sfe_pppoe_session_retire(struct net_device *eth_dev,
 		if (s->sid == sid &&
 		    !memcmp(s->server_mac, server_mac, ETH_ALEN))
 			continue;
+		/*
+		 * Keep sessions that are bound to an active PPP interface; a
+		 * concurrent PPPoE session on the same device must not flush
+		 * them.
+		 */
+		if (s->ppp_dev &&
+		    (s->ppp_dev->flags & IFF_UP) &&
+		    s->ppp_dev->reg_state == NETREG_REGISTERED)
+			continue;
 		removed[count].ppp_dev = s->ppp_dev;
 		removed[count].old_sid = s->sid;
 		count++;
