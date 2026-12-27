@@ -36,7 +36,7 @@
 #define SFE_PPPOE_DEV_EVENT_PTR(PTR) (struct net_device *)(PTR)
 #endif
 
-#define SFE_PPPOE_MAX_SESSIONS 16
+#define SFE_PPPOE_MAX_SESSIONS 32
 
 /*
  * One learned PPPoE session.  The session is identified by the tuple
