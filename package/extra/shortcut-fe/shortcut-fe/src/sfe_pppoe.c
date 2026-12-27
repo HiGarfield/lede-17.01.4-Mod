@@ -22,6 +22,7 @@
 #include <linux/netdevice.h>
 #include <linux/rtnetlink.h>
 #include <linux/skbuff.h>
+#include <linux/jiffies.h>
 #include <linux/version.h>
 #include <net/addrconf.h>
 
@@ -329,7 +330,10 @@ static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 				    const u8 *server_mac, const u8 *client_mac)
 {
 	struct sfe_pppoe_session *s;
-	int i;
+	struct net_device *old_eth_dev = NULL;
+	struct net_device *old_ppp_dev = NULL;
+	u16 old_sid = 0;
+	int i, j;
 
 	spin_lock_bh(&sfe_pppoe_lock);
 	if (!READ_ONCE(sfe_pppoe_enabled)) {
@@ -350,9 +354,16 @@ static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 			break;
 	}
 	if (i == SFE_PPPOE_MAX_SESSIONS) {
-		spin_unlock_bh(&sfe_pppoe_lock);
-		DEBUG_TRACE("PPPoE session table full, sid: %u\n", sid);
-		return;
+		/* Reclaim the least recently seen session instead of failing. */
+		i = 0;
+		for (j = 1; j < SFE_PPPOE_MAX_SESSIONS; j++) {
+			if (time_before(sfe_pppoe_sessions[j].last_seen,
+					sfe_pppoe_sessions[i].last_seen))
+				i = j;
+		}
+		old_eth_dev = sfe_pppoe_sessions[i].eth_dev;
+		old_ppp_dev = sfe_pppoe_sessions[i].ppp_dev;
+		old_sid = sfe_pppoe_sessions[i].sid;
 	}
 
 	s = &sfe_pppoe_sessions[i];
@@ -365,6 +376,15 @@ static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 	dev_hold(eth_dev);
 	s->last_seen = jiffies;
 	spin_unlock_bh(&sfe_pppoe_lock);
+
+	if (old_eth_dev) {
+		DEBUG_INFO("evicting PPPoE session %u on %s\n", old_sid, old_eth_dev->name);
+		sfe_ipv4_destroy_all_rules_for_pppoe(old_eth_dev, old_sid);
+		sfe_pppoe_flush_ipv6(old_eth_dev, old_sid);
+		dev_put(old_eth_dev);
+		if (old_ppp_dev)
+			dev_put(old_ppp_dev);
+	}
 
 	DEBUG_INFO("learned PPPoE session %u on %s: server %pM client %pM\n",
 		   sid, eth_dev->name, server_mac, client_mac);
