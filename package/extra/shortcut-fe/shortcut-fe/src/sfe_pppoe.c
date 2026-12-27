@@ -323,6 +323,40 @@ static void sfe_pppoe_session_retire(struct net_device *eth_dev,
 }
 
 /*
+ * sfe_pppoe_session_flush_unbound()
+ *	Drop sessions that are not bound to a ppp device.  Called when a PPP
+ *	interface disappears (for example after authentication failure or LCP
+ *	timeout), since such sessions can no longer be matched to a usable link
+ *	and will be relearned from the next PPPoE frame if they are still alive.
+ */
+static void sfe_pppoe_session_flush_unbound(void)
+{
+	struct net_device *eth_devs[SFE_PPPOE_MAX_SESSIONS];
+	u16 sids[SFE_PPPOE_MAX_SESSIONS];
+	int count = 0;
+	int i;
+
+	spin_lock_bh(&sfe_pppoe_lock);
+	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
+		struct sfe_pppoe_session *s = &sfe_pppoe_sessions[i];
+
+		if (!s->in_use || s->ppp_dev)
+			continue;
+		eth_devs[count] = s->eth_dev;
+		sids[count] = s->sid;
+		count++;
+		memset(s, 0, sizeof(*s));
+	}
+	spin_unlock_bh(&sfe_pppoe_lock);
+
+	for (i = 0; i < count; i++) {
+		sfe_ipv4_destroy_all_rules_for_pppoe(eth_devs[i], sids[i]);
+		sfe_pppoe_flush_ipv6(eth_devs[i], sids[i]);
+		dev_put(eth_devs[i]);
+	}
+}
+
+/*
  * sfe_pppoe_session_learn()
  *	Learn or refresh a PPPoE session from discovery/session frames.
  */
@@ -814,8 +848,12 @@ static int sfe_pppoe_device_event(struct notifier_block *this, unsigned long eve
 
 	if (dev && (event == NETDEV_DOWN || event == NETDEV_UNREGISTER ||
 		    event == NETDEV_CHANGEMTU || event == NETDEV_CHANGEADDR ||
-		    event == NETDEV_CHANGEUPPER))
+		    event == NETDEV_CHANGEUPPER)) {
 		sfe_pppoe_session_flush_dev(dev);
+		if (dev->type == ARPHRD_PPP &&
+		    (event == NETDEV_DOWN || event == NETDEV_UNREGISTER))
+			sfe_pppoe_session_flush_unbound();
+	}
 
 	return NOTIFY_DONE;
 }
