@@ -466,6 +466,13 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	if (unlikely(skb->pkt_type != PACKET_HOST))
 		return 0;
 
+	/*
+	 * Traffic arriving on a bridge port must remain under the bridge's
+	 * control, otherwise offloading would bypass bridge filtering.
+	 */
+	if (unlikely(dev->priv_flags & IFF_BRIDGE_PORT))
+		return 0;
+
 	if (unlikely(!pskb_may_pull(skb, sizeof(struct pppoe_hdr))))
 		return 0;
 
@@ -641,7 +648,8 @@ bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev, const void *local_addr,
 	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
 		struct sfe_pppoe_session *candidate = &sfe_pppoe_sessions[i];
 
-		if (!candidate->in_use)
+		if (!candidate->in_use ||
+		    (candidate->eth_dev->priv_flags & IFF_BRIDGE_PORT))
 			continue;
 		count++;
 		if (candidate->ppp_dev == ppp_dev) {
@@ -654,7 +662,8 @@ bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev, const void *local_addr,
 		for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
 			struct sfe_pppoe_session *candidate = &sfe_pppoe_sessions[i];
 
-			if (!candidate->in_use || candidate->ppp_dev)
+			if (!candidate->in_use || candidate->ppp_dev ||
+			    (candidate->eth_dev->priv_flags & IFF_BRIDGE_PORT))
 				continue;
 			if ((is_v4 && candidate->local_ip4_valid &&
 			     candidate->local_ip4 == *(const __be32 *)local_addr) ||
@@ -673,8 +682,11 @@ bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev, const void *local_addr,
 
 	if (!s && count == 1) {
 		for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
-			if (sfe_pppoe_sessions[i].in_use) {
-				s = &sfe_pppoe_sessions[i];
+			struct sfe_pppoe_session *candidate = &sfe_pppoe_sessions[i];
+
+			if (candidate->in_use &&
+			    !(candidate->eth_dev->priv_flags & IFF_BRIDGE_PORT)) {
+				s = candidate;
 				break;
 			}
 		}
@@ -738,7 +750,8 @@ static int sfe_pppoe_device_event(struct notifier_block *this, unsigned long eve
 	struct net_device *dev = SFE_PPPOE_DEV_EVENT_PTR(ptr);
 
 	if (dev && (event == NETDEV_DOWN || event == NETDEV_UNREGISTER ||
-		    event == NETDEV_CHANGEMTU || event == NETDEV_CHANGEADDR))
+		    event == NETDEV_CHANGEMTU || event == NETDEV_CHANGEADDR ||
+		    event == NETDEV_CHANGEUPPER))
 		sfe_pppoe_session_flush_dev(dev);
 
 	return NOTIFY_DONE;
