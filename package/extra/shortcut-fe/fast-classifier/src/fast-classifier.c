@@ -477,6 +477,8 @@ static int sfe_connections_size;
 #define FC_CONN_HASH_ORDER 13
 static DEFINE_HASHTABLE(fc_conn_ht, FC_CONN_HASH_ORDER);
 
+static void fast_classifier_destroy_connection(struct sfe_connection *conn);
+
 static u32 fc_conn_hash(sfe_ip_addr_t *saddr, sfe_ip_addr_t *daddr,
 			unsigned short sport, unsigned short dport, bool is_v4)
 {
@@ -1271,6 +1273,24 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 		}
 
 		if (conn->offloaded) {
+			/*
+			 * Drop cached PPPoE connections whose session is gone so
+			 * the flow can be learned again with the current dial.
+			 */
+			if ((conn->sic->flags & SFE_CREATE_FLAG_PPPOE_ENCAP) &&
+			    !sfe_pppoe_session_active((conn->sic->flags & SFE_CREATE_FLAG_PPPOE_SRC) ?
+						      conn->sic->src_dev : conn->sic->dest_dev,
+						      conn->sic->pppoe_session_id,
+						      conn->sic->pppoe_server_mac)) {
+				struct sfe_connection *stale = conn;
+
+				hash_del(&stale->hl);
+				sfe_connections_size--;
+				spin_unlock_bh(&sfe_connections_lock);
+				fast_classifier_destroy_connection(stale);
+				goto create_new_connection;
+			}
+
 			if (fast_classifier_update_protocol(conn->sic, ct)) {
 				is_v4 ? sfe_ipv4_update_rule(conn->sic) : sfe_ipv6_update_rule(conn->sic);
 			}
@@ -1283,6 +1303,8 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 	}
 
 	spin_unlock_bh(&sfe_connections_lock);
+
+create_new_connection:
 
 	/*
 	 * Get the net device and MAC addresses that correspond to the various source and
@@ -1903,6 +1925,40 @@ static void fast_classifier_sync_rule(struct sfe_connection_sync *sis)
 }
 
 /*
+ * fast_classifier_destroy_connection()
+ *	Free one cached connection entry and detach its device references.
+ */
+static void fast_classifier_destroy_connection(struct sfe_connection *conn)
+{
+	if (conn->offloaded) {
+		struct fast_classifier_tuple fc_msg;
+
+		memset(&fc_msg, 0, sizeof(fc_msg));
+		if (conn->is_v4) {
+			fc_msg.ethertype = AF_INET;
+			fc_msg.src_saddr.in = *((struct in_addr *)&conn->sic->src_ip);
+			fc_msg.dst_saddr.in = *((struct in_addr *)&conn->sic->dest_ip_xlate);
+		} else {
+			fc_msg.ethertype = AF_INET6;
+			fc_msg.src_saddr.in6 = *((struct in6_addr *)&conn->sic->src_ip);
+			fc_msg.dst_saddr.in6 = *((struct in6_addr *)&conn->sic->dest_ip_xlate);
+		}
+
+		fc_msg.proto = conn->sic->protocol;
+		fc_msg.sport = conn->sic->src_port;
+		fc_msg.dport = conn->sic->dest_port_xlate;
+		memcpy(fc_msg.smac, conn->smac, ETH_ALEN);
+		memcpy(fc_msg.dmac, conn->dmac, ETH_ALEN);
+		fast_classifier_send_genl_msg(FAST_CLASSIFIER_C_DONE, &fc_msg);
+	}
+
+	dev_put(conn->sic->dest_dev);
+	dev_put(conn->sic->src_dev);
+	kfree(conn->sic);
+	kfree(conn);
+}
+
+/*
  * fast_classifier_destroy_connections_for_dev()
  *	Remove and free cached connections that use a network device.
  */
@@ -1938,33 +1994,7 @@ static void fast_classifier_destroy_connections_for_dev(struct net_device *dev, 
 	while (!hlist_empty(&free_list)) {
 		conn = hlist_entry(free_list.first, struct sfe_connection, hl);
 		hlist_del(&conn->hl);
-
-		if (conn->offloaded) {
-			struct fast_classifier_tuple fc_msg;
-
-			memset(&fc_msg, 0, sizeof(fc_msg));
-			if (conn->is_v4) {
-				fc_msg.ethertype = AF_INET;
-				fc_msg.src_saddr.in = *((struct in_addr *)&conn->sic->src_ip);
-				fc_msg.dst_saddr.in = *((struct in_addr *)&conn->sic->dest_ip_xlate);
-			} else {
-				fc_msg.ethertype = AF_INET6;
-				fc_msg.src_saddr.in6 = *((struct in6_addr *)&conn->sic->src_ip);
-				fc_msg.dst_saddr.in6 = *((struct in6_addr *)&conn->sic->dest_ip_xlate);
-			}
-
-			fc_msg.proto = conn->sic->protocol;
-			fc_msg.sport = conn->sic->src_port;
-			fc_msg.dport = conn->sic->dest_port_xlate;
-			memcpy(fc_msg.smac, conn->smac, ETH_ALEN);
-			memcpy(fc_msg.dmac, conn->dmac, ETH_ALEN);
-			fast_classifier_send_genl_msg(FAST_CLASSIFIER_C_DONE, &fc_msg);
-		}
-
-		dev_put(conn->sic->dest_dev);
-		dev_put(conn->sic->src_dev);
-		kfree(conn->sic);
-		kfree(conn);
+		fast_classifier_destroy_connection(conn);
 	}
 }
 
