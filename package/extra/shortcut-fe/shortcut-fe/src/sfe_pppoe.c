@@ -325,8 +325,9 @@ static void sfe_pppoe_session_flush_unbound(void)
  * sfe_pppoe_session_learn()
  *	Learn or refresh a PPPoE session from discovery/session frames.
  */
-static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
-				    const u8 *server_mac, const u8 *client_mac)
+static bool sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
+				    const u8 *server_mac, const u8 *client_mac,
+				    bool *needs_bind)
 {
 	struct sfe_pppoe_session *s;
 	struct net_device *old_eth_dev = NULL;
@@ -337,15 +338,17 @@ static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 	spin_lock_bh(&sfe_pppoe_lock);
 	if (!READ_ONCE(sfe_pppoe_enabled)) {
 		spin_unlock_bh(&sfe_pppoe_lock);
-		return;
+		return false;
 	}
 
 	s = sfe_pppoe_session_find(eth_dev, sid, server_mac);
 	if (s) {
 		memcpy(s->client_mac, client_mac, ETH_ALEN);
 		s->last_seen = jiffies;
+		if (needs_bind)
+			*needs_bind = !s->ppp_dev;
 		spin_unlock_bh(&sfe_pppoe_lock);
-		return;
+		return true;
 	}
 
 	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
@@ -385,6 +388,8 @@ static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 	s->eth_dev = eth_dev;
 	dev_hold(eth_dev);
 	s->last_seen = jiffies;
+	if (needs_bind)
+		*needs_bind = true;
 	spin_unlock_bh(&sfe_pppoe_lock);
 
 	if (old_eth_dev) {
@@ -398,6 +403,7 @@ static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 
 	DEBUG_INFO("learned PPPoE session %u on %s: server %pM client %pM\n",
 		   sid, eth_dev->name, server_mac, client_mac);
+	return true;
 }
 
 /*
@@ -562,6 +568,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	u16 sid;
 	u8 server_mac[ETH_ALEN];
 	u8 client_mac[ETH_ALEN];
+	bool needs_bind = false;
 	int ret;
 
 	if (!sfe_pppoe_is_enabled() || !dev || !skb_mac_header_was_set(skb))
@@ -604,7 +611,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 		return 0;
 	}
 	if (ph->code == SFE_PPPOE_CODE_PADS) {
-		sfe_pppoe_session_learn(dev, sid, eth->h_source, eth->h_dest);
+		sfe_pppoe_session_learn(dev, sid, eth->h_source, eth->h_dest, NULL);
 		return 0;
 	}
 	if (unlikely(ph->code != SFE_PPPOE_CODE_SESSION)) {
@@ -643,10 +650,8 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 
 	memcpy(server_mac, eth->h_source, ETH_ALEN);
 	memcpy(client_mac, eth->h_dest, ETH_ALEN);
-	sfe_pppoe_session_learn(dev, sid, server_mac, client_mac);
-
-	/* Never offload traffic for a session that is not tracked. */
-	if (unlikely(!sfe_pppoe_session_active(dev, sid, server_mac))) {
+	if (unlikely(!sfe_pppoe_session_learn(dev, sid, server_mac, client_mac,
+					      &needs_bind))) {
 		DEBUG_TRACE("PPPoE session %u on %s is not tracked\n", sid, dev->name);
 		return 0;
 	}
@@ -669,7 +674,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	if (l3_proto == htons(ETH_P_IP)) {
 		struct iphdr *iph;
 
-		if (likely(pskb_may_pull(skb, sizeof(*iph)))) {
+		if (needs_bind && likely(pskb_may_pull(skb, sizeof(*iph)))) {
 			iph = (struct iphdr *)skb->data;
 			if (likely(iph->version == 4))
 				sfe_pppoe_session_learn_addr(dev, sid, server_mac,
@@ -680,7 +685,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 #ifdef SFE_SUPPORT_IPV6
 		struct ipv6hdr *ip6h;
 
-		if (likely(pskb_may_pull(skb, sizeof(*ip6h)))) {
+		if (needs_bind && likely(pskb_may_pull(skb, sizeof(*ip6h)))) {
 			ip6h = (struct ipv6hdr *)skb->data;
 			if (likely(ip6h->version == 6))
 				sfe_pppoe_session_learn_addr(dev, sid, server_mac,
