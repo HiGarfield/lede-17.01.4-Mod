@@ -796,6 +796,31 @@ void sfe_pppoe_put_session_info(struct sfe_pppoe_session_info *info)
 EXPORT_SYMBOL_GPL(sfe_pppoe_put_session_info);
 
 /*
+ * sfe_pppoe_other_ppp_up()
+ *	Check whether another PPP interface is still registered and up.  Used to
+ *	avoid flushing unbound sessions that may belong to a concurrent PPPoE
+ *	dial when one unrelated PPP link disappears.
+ */
+static bool sfe_pppoe_other_ppp_up(const struct net_device *self)
+{
+	struct net_device *dev;
+	bool found = false;
+
+	rcu_read_lock();
+	for_each_netdev_rcu(&init_net, dev) {
+		if (dev == self || dev->type != ARPHRD_PPP)
+			continue;
+		if ((dev->flags & IFF_UP) && dev->reg_state == NETREG_REGISTERED) {
+			found = true;
+			break;
+		}
+	}
+	rcu_read_unlock();
+
+	return found;
+}
+
+/*
  * sfe_pppoe_device_event()
  *	Synchronize learned sessions with network device state changes.  A PPPoE
  *	session dies when the underlying Ethernet link or its pppX interface goes
@@ -810,7 +835,8 @@ static int sfe_pppoe_device_event(struct notifier_block *this, unsigned long eve
 		    event == NETDEV_CHANGEUPPER)) {
 		sfe_pppoe_session_flush_dev(dev);
 		if (dev->type == ARPHRD_PPP &&
-		    (event == NETDEV_DOWN || event == NETDEV_UNREGISTER))
+		    (event == NETDEV_DOWN || event == NETDEV_UNREGISTER) &&
+		    !sfe_pppoe_other_ppp_up(dev))
 			sfe_pppoe_session_flush_unbound();
 	}
 
