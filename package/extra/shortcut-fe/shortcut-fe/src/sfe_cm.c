@@ -60,6 +60,7 @@ typedef enum sfe_cm_exception {
 	SFE_CM_EXCEPTION_NO_DEST_XLATE_DEV,
 	SFE_CM_EXCEPTION_NO_BRIDGE,
 	SFE_CM_EXCEPTION_LOCAL_OUT,
+	SFE_CM_EXCEPTION_PPPOE_NO_SESSION,
 	SFE_CM_EXCEPTION_MAX
 } sfe_cm_exception_t;
 
@@ -82,7 +83,8 @@ static char *sfe_cm_exception_events_string[SFE_CM_EXCEPTION_MAX] = {
 	"NO_DEST_DEV",
 	"NO_DEST_XLATE_DEV",
 	"NO_BRIDGE",
-	"LOCAL_OUT"
+	"LOCAL_OUT",
+	"PPPOE_NO_SESSION"
 };
 
 /*
@@ -158,6 +160,13 @@ int sfe_cm_recv(struct sk_buff *skb)
 #endif
 
 	/*
+	 * PPPoE session frames are decapsulated and accelerated by SFE.
+	 */
+	if (likely(htons(ETH_P_PPP_SES) == skb->protocol)) {
+		return sfe_pppoe_recv(skb);
+	}
+
+	/*
 	 * We're only interested in IPv4 and IPv6 packets.
 	 */
 	if (likely(htons(ETH_P_IP) == skb->protocol)) {
@@ -181,7 +190,7 @@ int sfe_cm_recv(struct sk_buff *skb)
 			return 0;
 		}
 
-		return sfe_ipv4_recv(dev, skb);
+		return sfe_ipv4_recv(dev, skb, NULL);
 	}
 
 	if (likely(htons(ETH_P_IPV6) == skb->protocol)) {
@@ -205,7 +214,7 @@ int sfe_cm_recv(struct sk_buff *skb)
 			return 0;
 		}
 
-		return sfe_ipv6_recv(dev, skb);
+		return sfe_ipv6_recv(dev, skb, NULL);
 	}
 
 	DEBUG_TRACE("not IP packet\n");
@@ -335,10 +344,13 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 	struct net_device *dest_br_dev = NULL;
 	struct nf_conntrack_tuple orig_tuple;
 	struct nf_conntrack_tuple reply_tuple;
+	struct sfe_pppoe_session_info pppoe_info;
+	bool pppoe_rule = false;
 	struct sk_buff *tmp_skb = NULL;
 	SFE_NF_CONN_ACCT(acct);
 
 	memset(&sic, 0, sizeof(sic));
+	memset(&pppoe_info, 0, sizeof(pppoe_info));
 
 	/*
 	 * Don't process broadcast or multicast packets.
@@ -701,17 +713,47 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 		dest_dev = dest_br_dev;
 	}
 
+	/*
+	 * If the output route goes over a PPPoE PPP interface, resolve the
+	 * underlying Ethernet session and build PPPoE encap/decap rules.  When
+	 * no session is known we keep the pppX device and fall back to the
+	 * standard Linux PPPoE transmit path.
+	 */
+	if (sfe_pppoe_is_enabled() &&
+	    (dest_dev_tmp->flags & IFF_POINTOPOINT) &&
+	    dest_dev_tmp->type == ARPHRD_PPP) {
+		/*
+		 * Try the translated source (local WAN address for outbound NAT)
+		 * and the destination (local WAN address for inbound DNAT).
+		 */
+		if (sfe_pppoe_find_for_rule(dest_dev_tmp, &sic.src_ip_xlate, is_v4, &pppoe_info) ||
+		    sfe_pppoe_find_for_rule(dest_dev_tmp, &sic.dest_ip, is_v4, &pppoe_info)) {
+			pppoe_rule = true;
+			dest_dev = pppoe_info.eth_dev;
+			sic.pppoe_session_id = pppoe_info.sid;
+			memcpy(sic.pppoe_server_mac, pppoe_info.server_mac, ETH_ALEN);
+			memcpy(sic.pppoe_client_mac, pppoe_info.client_mac, ETH_ALEN);
+			memcpy(sic.dest_mac_xlate, pppoe_info.server_mac, ETH_ALEN);
+			memcpy(sic.src_mac_xlate, pppoe_info.client_mac, ETH_ALEN);
+			sic.flags |= SFE_CREATE_FLAG_PPPOE_ENCAP | SFE_CREATE_FLAG_PPPOE_DECAP;
+		} else {
+			sfe_cm_incr_exceptions(SFE_CM_EXCEPTION_PPPOE_NO_SESSION);
+		}
+	}
+
 	sic.src_dev = src_dev;
 	sic.dest_dev = dest_dev;
 
 	sic.src_mtu = src_dev->mtu;
-	sic.dest_mtu = dest_dev->mtu;
+	sic.dest_mtu = pppoe_rule ? pppoe_info.mtu : dest_dev->mtu;
 
 	if (likely(is_v4)) {
 		sfe_ipv4_create_rule(&sic);
 	} else {
 		sfe_ipv6_create_rule(&sic);
 	}
+
+	sfe_pppoe_put_session_info(&pppoe_info);
 
 	/*
 	 * If we had bridge ports then release them too.
@@ -1107,10 +1149,40 @@ static ssize_t sfe_cm_get_exceptions(struct device *dev,
 }
 
 /*
+ * sfe_cm_get_pppoe()
+ *	Show whether PPPoE acceleration is enabled.
+ */
+static ssize_t sfe_cm_get_pppoe(struct device *dev,
+				struct device_attribute *attr,
+				char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n", sfe_pppoe_is_enabled() ? 1 : 0);
+}
+
+/*
+ * sfe_cm_set_pppoe()
+ *	Enable or disable PPPoE acceleration.
+ */
+static ssize_t sfe_cm_set_pppoe(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t len)
+{
+	unsigned int val;
+
+	if (kstrtouint(buf, 0, &val))
+		return -EINVAL;
+
+	sfe_pppoe_set_enabled(val != 0);
+	return len;
+}
+
+/*
  * sysfs attributes.
  */
 static const struct device_attribute sfe_cm_exceptions_attr =
 	__ATTR(exceptions, S_IRUGO, sfe_cm_get_exceptions, NULL);
+static const struct device_attribute sfe_cm_pppoe_attr =
+	__ATTR(pppoe, S_IRUGO | S_IWUSR, sfe_cm_get_pppoe, sfe_cm_set_pppoe);
 
 /*
  * sfe_cm_init()
@@ -1151,6 +1223,12 @@ static int __init sfe_cm_init(void)
 	if (result) {
 		DEBUG_ERROR("failed to register exceptions file: %d\n", result);
 		goto exit2;
+	}
+
+	result = sysfs_create_file(sc->sys_sfe_cm, &sfe_cm_pppoe_attr.attr);
+	if (result) {
+		DEBUG_ERROR("failed to register pppoe file: %d\n", result);
+		goto exit2a;
 	}
 
 	sc->dev_notifier.notifier_call = sfe_cm_device_event;
@@ -1230,6 +1308,8 @@ exit3:
 	unregister_inet6addr_notifier(&sc->inet6_notifier);
 	unregister_inetaddr_notifier(&sc->inet_notifier);
 	unregister_netdevice_notifier(&sc->dev_notifier);
+	sysfs_remove_file(sc->sys_sfe_cm, &sfe_cm_pppoe_attr.attr);
+exit2a:
 	sysfs_remove_file(sc->sys_sfe_cm, &sfe_cm_exceptions_attr.attr);
 exit2:
 	kobject_put(sc->sys_sfe_cm);
@@ -1289,6 +1369,7 @@ static void __exit sfe_cm_exit(void)
 	sfe_ipv4_destroy_all_rules_for_dev(NULL);
 	sfe_ipv6_destroy_all_rules_for_dev(NULL);
 
+	sysfs_remove_file(sc->sys_sfe_cm, &sfe_cm_pppoe_attr.attr);
 	sysfs_remove_file(sc->sys_sfe_cm, &sfe_cm_exceptions_attr.attr);
 	kobject_put(sc->sys_sfe_cm);
 }

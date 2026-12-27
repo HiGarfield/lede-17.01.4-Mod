@@ -25,11 +25,12 @@ unload_sfe() {
 
 # load or reload sfe
 load_sfe() {
-	local enabled bridge offload_at_pkts ipv4_dev_num ipv6_dev_num
+	local enabled bridge offload_at_pkts pppoe ipv4_dev_num ipv6_dev_num
 	config_load sfe
 	config_get_bool enabled config enabled 0
 	config_get_bool bridge config bridge 0
 	config_get offload_at_pkts config offload_at_pkts 128
+	config_get_bool pppoe config pppoe 1
 
 	unload_sfe
 
@@ -40,10 +41,13 @@ load_sfe() {
 
 	load_sfe_cm || return
 
-	grep -qw "^fast_classifier" /proc/modules && {
+	if grep -qw "^fast_classifier" /proc/modules; then
 		echo "$bridge" >/sys/fast_classifier/skip_to_bridge_ingress
 		echo "$offload_at_pkts" >/sys/fast_classifier/offload_at_pkts
-	}
+		echo "$pppoe" >/sys/fast_classifier/pppoe
+	elif [ -w /sys/sfe_cm/pppoe ]; then
+		echo "$pppoe" >/sys/sfe_cm/pppoe
+	fi
 	[ -r /sys/sfe_ipv4/debug_dev ] &&
 		ipv4_dev_num=$(cat /sys/sfe_ipv4/debug_dev)
 	[ -n "$ipv4_dev_num" ] &&

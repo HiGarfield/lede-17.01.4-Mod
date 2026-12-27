@@ -67,6 +67,7 @@ typedef enum fast_classifier_exception {
 	FAST_CL_EXCEPTION_WAIT_FOR_ACCELERATION,
 	FAST_CL_EXCEPTION_UPDATE_PROTOCOL_FAIL,
 	FAST_CL_EXCEPTION_CT_DESTROY_MISS,
+	FAST_CL_EXCEPTION_PPPOE_NO_SESSION,
 	FAST_CL_EXCEPTION_MAX
 } fast_classifier_exception_t;
 
@@ -93,6 +94,7 @@ static char *fast_classifier_exception_events_string[FAST_CL_EXCEPTION_MAX] = {
 	"WAIT_FOR_ACCELERATION",
 	"UPDATE_PROTOCOL_FAIL",
 	"CT_DESTROY_MISS",
+	"PPPOE_NO_SESSION",
 };
 
 /*
@@ -249,6 +251,13 @@ int fast_classifier_recv(struct sk_buff *skb)
 	dev = skb->dev;
 
 	/*
+	 * PPPoE session frames are decapsulated and accelerated by SFE.
+	 */
+	if (likely(htons(ETH_P_PPP_SES) == skb->protocol)) {
+		return sfe_pppoe_recv(skb);
+	}
+
+	/*
 	 * Process packet like it arrived on the bridge device
 	 */
 	if (READ_ONCE(skip_to_bridge_ingress) &&
@@ -297,7 +306,7 @@ int fast_classifier_recv(struct sk_buff *skb)
 			goto rx_exit;
 		}
 
-		ret = sfe_ipv4_recv(dev, skb);
+		ret = sfe_ipv4_recv(dev, skb, NULL);
 
 	} else if (likely(htons(ETH_P_IPV6) == skb->protocol)) {
 		struct inet6_dev *in_dev;
@@ -320,7 +329,7 @@ int fast_classifier_recv(struct sk_buff *skb)
 			goto rx_exit;
 		}
 
-		ret = sfe_ipv6_recv(dev, skb);
+		ret = sfe_ipv6_recv(dev, skb, NULL);
 
 	} else {
 		DEBUG_TRACE("not IP packet\n");
@@ -877,8 +886,12 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 	struct nf_conntrack_tuple orig_tuple;
 	struct nf_conntrack_tuple reply_tuple;
 	struct sfe_connection *conn;
+	struct sfe_pppoe_session_info pppoe_info;
+	bool pppoe_rule = false;
 	struct sk_buff *tmp_skb = NULL;
 	SFE_NF_CONN_ACCT(acct);
+
+	memset(&pppoe_info, 0, sizeof(pppoe_info));
 
 	/*
 	 * Don't process broadcast or multicast packets.
@@ -1203,6 +1216,19 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 				memset(&fc_msg, 0, sizeof(fc_msg));
 				DEBUG_TRACE("OFFLOADING CONNECTION, TOO MANY HITS\n");
 
+				/*
+				 * A cached PPPoE rule must not be offloaded if its
+				 * session has died before reaching the hit threshold.
+				 */
+				if ((p_sic->flags & SFE_CREATE_FLAG_PPPOE_ENCAP) &&
+				    !sfe_pppoe_session_active(p_sic->dest_dev,
+							      p_sic->pppoe_session_id,
+							      p_sic->pppoe_server_mac)) {
+					spin_unlock_bh(&sfe_connections_lock);
+					DEBUG_TRACE("PPPoE session gone, skipping offload\n");
+					return NF_ACCEPT;
+				}
+
 				if (fast_classifier_update_protocol(conn->sic, ct) == 0) {
 					spin_unlock_bh(&sfe_connections_lock);
 					fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_UPDATE_PROTOCOL_FAIL);
@@ -1322,11 +1348,39 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 		dest_dev = dest_br_dev;
 	}
 
+	/*
+	 * If the output route goes over a PPPoE PPP interface, resolve the
+	 * underlying Ethernet session and build PPPoE encap/decap rules.  When
+	 * no session is known we keep the pppX device and fall back to the
+	 * standard Linux PPPoE transmit path.
+	 */
+	if (sfe_pppoe_is_enabled() &&
+	    (dest_dev_tmp->flags & IFF_POINTOPOINT) &&
+	    dest_dev_tmp->type == ARPHRD_PPP) {
+		/*
+		 * Try the translated source (local WAN address for outbound NAT)
+		 * and the destination (local WAN address for inbound DNAT).
+		 */
+		if (sfe_pppoe_find_for_rule(dest_dev_tmp, &sic.src_ip_xlate, is_v4, &pppoe_info) ||
+		    sfe_pppoe_find_for_rule(dest_dev_tmp, &sic.dest_ip, is_v4, &pppoe_info)) {
+			pppoe_rule = true;
+			dest_dev = pppoe_info.eth_dev;
+			sic.pppoe_session_id = pppoe_info.sid;
+			memcpy(sic.pppoe_server_mac, pppoe_info.server_mac, ETH_ALEN);
+			memcpy(sic.pppoe_client_mac, pppoe_info.client_mac, ETH_ALEN);
+			memcpy(sic.dest_mac_xlate, pppoe_info.server_mac, ETH_ALEN);
+			memcpy(sic.src_mac_xlate, pppoe_info.client_mac, ETH_ALEN);
+			sic.flags |= SFE_CREATE_FLAG_PPPOE_ENCAP | SFE_CREATE_FLAG_PPPOE_DECAP;
+		} else {
+			fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_PPPOE_NO_SESSION);
+		}
+	}
+
 	sic.src_dev = src_dev;
 	sic.dest_dev = dest_dev;
 
 	sic.src_mtu = src_dev->mtu;
-	sic.dest_mtu = dest_dev->mtu;
+	sic.dest_mtu = pppoe_rule ? pppoe_info.mtu : dest_dev->mtu;
 
 	if (skb->mark) {
 		DEBUG_TRACE("SKB MARK NON ZERO %x\n", skb->mark);
@@ -1369,6 +1423,8 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 		kfree(conn->sic);
 		kfree(conn);
 	}
+
+	sfe_pppoe_put_session_info(&pppoe_info);
 
 	/*
 	 * If we had bridge ports then release them too.
@@ -2044,6 +2100,34 @@ static ssize_t fast_classifier_get_exceptions(struct device *dev,
 }
 
 /*
+ * fast_classifier_get_pppoe()
+ *	Show whether PPPoE acceleration is enabled.
+ */
+static ssize_t fast_classifier_get_pppoe(struct device *dev,
+					 struct device_attribute *attr,
+					 char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n", sfe_pppoe_is_enabled() ? 1 : 0);
+}
+
+/*
+ * fast_classifier_set_pppoe()
+ *	Enable or disable PPPoE acceleration.
+ */
+static ssize_t fast_classifier_set_pppoe(struct device *dev,
+					 struct device_attribute *attr,
+					 const char *buf, size_t len)
+{
+	unsigned int val;
+
+	if (kstrtouint(buf, 0, &val))
+		return -EINVAL;
+
+	sfe_pppoe_set_enabled(val != 0);
+	return len;
+}
+
+/*
  * sysfs attributes.
  */
 static const struct device_attribute fast_classifier_offload_at_pkts_attr =
@@ -2054,6 +2138,8 @@ static const struct device_attribute fast_classifier_skip_bridge_ingress =
 	__ATTR(skip_to_bridge_ingress, S_IWUSR | S_IRUGO, fast_classifier_get_skip_bridge_ingress, fast_classifier_set_skip_bridge_ingress);
 static const struct device_attribute fast_classifier_exceptions_attr =
 	__ATTR(exceptions, S_IRUGO, fast_classifier_get_exceptions, NULL);
+static const struct device_attribute fast_classifier_pppoe_attr =
+	__ATTR(pppoe, S_IRUGO | S_IWUSR, fast_classifier_get_pppoe, fast_classifier_set_pppoe);
 
 /*
  * fast_classifier_init()
@@ -2117,6 +2203,16 @@ static int __init fast_classifier_init(void)
 		sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_offload_at_pkts_attr.attr);
 		sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_debug_info_attr.attr);
 		sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_skip_bridge_ingress.attr);
+		goto exit2;
+	}
+
+	result = sysfs_create_file(sc->sys_fast_classifier, &fast_classifier_pppoe_attr.attr);
+	if (result) {
+		DEBUG_ERROR("failed to register pppoe file: %d\n", result);
+		sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_offload_at_pkts_attr.attr);
+		sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_debug_info_attr.attr);
+		sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_skip_bridge_ingress.attr);
+		sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_exceptions_attr.attr);
 		goto exit2;
 	}
 
@@ -2252,6 +2348,7 @@ exit_notifiers:
 	sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_debug_info_attr.attr);
 	sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_skip_bridge_ingress.attr);
 	sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_exceptions_attr.attr);
+	sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_pppoe_attr.attr);
 
 exit2:
 	kobject_put(sc->sys_fast_classifier);
@@ -2392,6 +2489,7 @@ static void __exit fast_classifier_exit(void)
 	sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_debug_info_attr.attr);
 	sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_skip_bridge_ingress.attr);
 	sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_exceptions_attr.attr);
+	sysfs_remove_file(sc->sys_fast_classifier, &fast_classifier_pppoe_attr.attr);
 	kobject_put(sc->sys_fast_classifier);
 }
 

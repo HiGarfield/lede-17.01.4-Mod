@@ -25,6 +25,7 @@
 
 #include "sfe.h"
 #include "sfe_cm.h"
+#include "sfe_pppoe.h"
 
 /*
  * By default Linux IP header and transport layer header structures are
@@ -201,6 +202,10 @@ struct sfe_ipv6_tcp_connection_match {
 					/* remark priority of SKB */
 #define SFE_IPV6_CONNECTION_MATCH_FLAG_DSCP_REMARK (1<<6)
 					/* remark DSCP of packet */
+#define SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP (1<<7)
+					/* Encapsulate transmitted packet in PPPoE */
+#define SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP (1<<8)
+					/* Incoming packet carries a PPPoE header */
 
 /*
  * IPv6 connection matching structure.
@@ -284,6 +289,8 @@ struct sfe_ipv6_connection_match {
 					/* Destination MAC address to use when forwarding */
 	u16 xmit_src_mac[ETH_ALEN / 2];
 					/* Source MAC address to use when forwarding */
+	u16 pppoe_session_id;		/* PPPoE session ID (host order) */
+	u8 pppoe_remote_mac[ETH_ALEN];	/* PPPoE server MAC */
 
 	/*
 	 * Summary stats.
@@ -381,6 +388,10 @@ enum sfe_ipv6_exception_events {
 	SFE_IPV6_EXCEPTION_EVENT_UNHANDLED_PROTOCOL,
 	SFE_IPV6_EXCEPTION_EVENT_FLOW_COOKIE_ADD_FAIL,
 	SFE_IPV6_EXCEPTION_EVENT_CLONED_SKB_UNSHARE_ERROR,
+	SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_MISMATCH,
+	SFE_IPV6_EXCEPTION_EVENT_PPPOE_HEADER_MISSING,
+	SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM,
+	SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE,
 	SFE_IPV6_EXCEPTION_EVENT_LAST
 };
 
@@ -422,7 +433,11 @@ static char *sfe_ipv6_exception_events_string[SFE_IPV6_EXCEPTION_EVENT_LAST] = {
 	"IP_OPTIONS_INCOMPLETE",
 	"UNHANDLED_PROTOCOL",
 	"FLOW_COOKIE_ADD_FAIL",
-	"CLONED_SKB_UNSHARE_ERROR"
+	"CLONED_SKB_UNSHARE_ERROR",
+	"PPPOE_SESSION_MISMATCH",
+	"PPPOE_HEADER_MISSING",
+	"PPPOE_NO_HEADROOM",
+	"PPPOE_SESSION_GONE"
 };
 
 /*
@@ -545,6 +560,40 @@ static ssize_t sfe_ipv6_get_debug_dev(struct device *dev, struct device_attribut
  */
 static const struct device_attribute sfe_ipv6_debug_dev_attr =
 	__ATTR(debug_dev, S_IWUSR | S_IRUGO, sfe_ipv6_get_debug_dev, NULL);
+
+/*
+ * sfe_ipv6_pppoe_decap_ok()
+ *	Validate that an ingress PPPoE frame matches the session recorded in
+ *	the connection match entry.
+ */
+static inline bool sfe_ipv6_pppoe_decap_ok(struct sfe_ipv6_connection_match *cm,
+					   struct sfe_pppoe_info *pppoe)
+{
+	return (cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP) &&
+	       pppoe && cm->pppoe_session_id == pppoe->sid &&
+	       !memcmp(cm->pppoe_remote_mac, pppoe->server_mac, ETH_ALEN);
+}
+
+/*
+ * sfe_ipv6_pppoe_encap_check()
+ *	Check that PPPoE encapsulation is possible before modifying the skb.
+ *	Returns 0 on success or an exception event identifier on failure.
+ */
+static inline int sfe_ipv6_pppoe_encap_check(struct sfe_ipv6_connection_match *cm,
+					     struct sk_buff *skb)
+{
+	if (!(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP))
+		return 0;
+
+	if (!sfe_pppoe_session_active(cm->xmit_dev, cm->pppoe_session_id,
+				      cm->pppoe_remote_mac))
+		return SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE;
+
+	if (unlikely(skb_headroom(skb) < (ETH_HLEN + SFE_PPPOE_SES_HLEN)))
+		return SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM;
+
+	return 0;
+}
 
 /*
  * sfe_ipv6_is_ext_hdr()
@@ -1322,7 +1371,8 @@ static void sfe_ipv6_flush_connection(struct sfe_ipv6 *si,
  *	Handle UDP packet receives and forwarding.
  */
 static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct net_device *dev,
-			     unsigned int len, struct sfe_ipv6_ip_hdr *iph, unsigned int ihl, bool flush_on_find)
+			     unsigned int len, struct sfe_ipv6_ip_hdr *iph, unsigned int ihl, bool flush_on_find,
+			     struct sfe_pppoe_info *pppoe)
 {
 	struct sfe_ipv6_udp_hdr *udph;
 	struct sfe_ipv6_addr *src_ip;
@@ -1334,6 +1384,7 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	struct sfe_ipv6_connection_match *cm;
 	struct net_device *xmit_dev;
 	struct sk_buff *old_skb = NULL;
+	int pppoe_encap_event;
 
 	/*
 	 * Is our packet too short to contain a valid UDP header?
@@ -1416,6 +1467,37 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		return 0;
 	}
 #endif
+
+	/*
+	 * Validate PPPoE session state before touching the packet.
+	 */
+	if (unlikely(pppoe || (cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP))) {
+		if (!sfe_ipv6_pppoe_decap_ok(cm, pppoe)) {
+			struct sfe_ipv6_connection *c = cm->connection;
+			sfe_ipv6_remove_connection(si, c);
+			si->exception_events[pppoe ? SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_MISMATCH :
+						     SFE_IPV6_EXCEPTION_EVENT_PPPOE_HEADER_MISSING]++;
+			si->packets_not_forwarded++;
+			spin_unlock_bh(&si->lock);
+
+			DEBUG_TRACE("PPPoE session mismatch on UDP flow\n");
+			sfe_ipv6_flush_connection(si, c, SFE_SYNC_REASON_FLUSH);
+			return 0;
+		}
+	}
+
+	pppoe_encap_event = sfe_ipv6_pppoe_encap_check(cm, skb);
+	if (unlikely(pppoe_encap_event)) {
+		struct sfe_ipv6_connection *c = cm->connection;
+		sfe_ipv6_remove_connection(si, c);
+		si->exception_events[pppoe_encap_event]++;
+		si->packets_not_forwarded++;
+		spin_unlock_bh(&si->lock);
+
+		DEBUG_TRACE("PPPoE encap check failed (%d) on UDP flow\n", pppoe_encap_event);
+		sfe_ipv6_flush_connection(si, c, SFE_SYNC_REASON_FLUSH);
+		return 0;
+	}
 
 	/*
 	 * Does our hop_limit allow forwarding?
@@ -1577,15 +1659,22 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	 * Check to see if we need to write a header.
 	 */
 	if (likely(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_WRITE_L2_HDR)) {
+		__be16 eth_proto = htons(ETH_P_IPV6);
+
+		if (unlikely(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP)) {
+			sfe_pppoe_add_header(skb, cm->pppoe_session_id, htons(PPP_IPV6));
+			eth_proto = htons(ETH_P_PPP_SES);
+		}
+
 		if (unlikely(!(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_WRITE_FAST_ETH_HDR))) {
-			dev_hard_header(skb, xmit_dev, ETH_P_IPV6,
+			dev_hard_header(skb, xmit_dev, eth_proto,
 					cm->xmit_dest_mac, cm->xmit_src_mac, len);
 		} else {
 			/*
 			 * For the simple case we write this really fast.
 			 */
 			struct sfe_ipv6_eth_hdr *eth = (struct sfe_ipv6_eth_hdr *)__skb_push(skb, ETH_HLEN);
-			eth->h_proto = htons(ETH_P_IPV6);
+			eth->h_proto = eth_proto;
 			eth->h_dest[0] = cm->xmit_dest_mac[0];
 			eth->h_dest[1] = cm->xmit_dest_mac[1];
 			eth->h_dest[2] = cm->xmit_dest_mac[2];
@@ -1593,6 +1682,9 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 			eth->h_source[1] = cm->xmit_src_mac[1];
 			eth->h_source[2] = cm->xmit_src_mac[2];
 		}
+
+		if (unlikely(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP))
+			skb->protocol = htons(ETH_P_PPP_SES);
 	}
 
 	/*
@@ -1729,7 +1821,8 @@ static bool sfe_ipv6_process_tcp_option_sack(const struct sfe_ipv6_tcp_hdr *th, 
  *	Handle TCP packet receives and forwarding.
  */
 static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct net_device *dev,
-			     unsigned int len, struct sfe_ipv6_ip_hdr *iph, unsigned int ihl, bool flush_on_find)
+			     unsigned int len, struct sfe_ipv6_ip_hdr *iph, unsigned int ihl, bool flush_on_find,
+			     struct sfe_pppoe_info *pppoe)
 {
 	struct sfe_ipv6_tcp_hdr *tcph;
 	struct sfe_ipv6_addr *src_ip;
@@ -1747,6 +1840,7 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	u32 saved_end = 0;
 	u32 saved_counter_max_end = 0;
 	bool tcp_state_updated = false;
+	int pppoe_encap_event;
 
 	/*
 	 * Is our packet too short to contain a valid UDP header?
@@ -1844,6 +1938,37 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		return 0;
 	}
 #endif
+
+	/*
+	 * Validate PPPoE session state before touching the packet.
+	 */
+	if (unlikely(pppoe || (cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP))) {
+		if (!sfe_ipv6_pppoe_decap_ok(cm, pppoe)) {
+			struct sfe_ipv6_connection *c = cm->connection;
+			sfe_ipv6_remove_connection(si, c);
+			si->exception_events[pppoe ? SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_MISMATCH :
+						     SFE_IPV6_EXCEPTION_EVENT_PPPOE_HEADER_MISSING]++;
+			si->packets_not_forwarded++;
+			spin_unlock_bh(&si->lock);
+
+			DEBUG_TRACE("PPPoE session mismatch on TCP flow\n");
+			sfe_ipv6_flush_connection(si, c, SFE_SYNC_REASON_FLUSH);
+			return 0;
+		}
+	}
+
+	pppoe_encap_event = sfe_ipv6_pppoe_encap_check(cm, skb);
+	if (unlikely(pppoe_encap_event)) {
+		struct sfe_ipv6_connection *c = cm->connection;
+		sfe_ipv6_remove_connection(si, c);
+		si->exception_events[pppoe_encap_event]++;
+		si->packets_not_forwarded++;
+		spin_unlock_bh(&si->lock);
+
+		DEBUG_TRACE("PPPoE encap check failed (%d) on TCP flow\n", pppoe_encap_event);
+		sfe_ipv6_flush_connection(si, c, SFE_SYNC_REASON_FLUSH);
+		return 0;
+	}
 
 	/*
 	 * Does our hop_limit allow forwarding?
@@ -2191,15 +2316,22 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	 * Check to see if we need to write a header.
 	 */
 	if (likely(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_WRITE_L2_HDR)) {
+		__be16 eth_proto = htons(ETH_P_IPV6);
+
+		if (unlikely(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP)) {
+			sfe_pppoe_add_header(skb, cm->pppoe_session_id, htons(PPP_IPV6));
+			eth_proto = htons(ETH_P_PPP_SES);
+		}
+
 		if (unlikely(!(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_WRITE_FAST_ETH_HDR))) {
-			dev_hard_header(skb, xmit_dev, ETH_P_IPV6,
+			dev_hard_header(skb, xmit_dev, eth_proto,
 					cm->xmit_dest_mac, cm->xmit_src_mac, len);
 		} else {
 			/*
 			 * For the simple case we write this really fast.
 			 */
 			struct sfe_ipv6_eth_hdr *eth = (struct sfe_ipv6_eth_hdr *)__skb_push(skb, ETH_HLEN);
-			eth->h_proto = htons(ETH_P_IPV6);
+			eth->h_proto = eth_proto;
 			eth->h_dest[0] = cm->xmit_dest_mac[0];
 			eth->h_dest[1] = cm->xmit_dest_mac[1];
 			eth->h_dest[2] = cm->xmit_dest_mac[2];
@@ -2207,6 +2339,9 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 			eth->h_source[1] = cm->xmit_src_mac[1];
 			eth->h_source[2] = cm->xmit_src_mac[2];
 		}
+
+		if (unlikely(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP))
+			skb->protocol = htons(ETH_P_PPP_SES);
 	}
 
 	/*
@@ -2483,7 +2618,7 @@ static int sfe_ipv6_recv_icmp(struct sfe_ipv6 *si, struct sk_buff *skb, struct n
  *
  * Returns 1 if the packet is forwarded or 0 if it isn't.
  */
-int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb)
+int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb, struct sfe_pppoe_info *pppoe)
 {
 	struct sfe_ipv6 *si = &__si6;
 	unsigned int len;
@@ -2602,11 +2737,11 @@ int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb)
 	iph = (struct sfe_ipv6_ip_hdr *)skb->data;
 
 	if (IPPROTO_UDP == next_hdr) {
-		return sfe_ipv6_recv_udp(si, skb, dev, len, iph, ihl, flush_on_find);
+		return sfe_ipv6_recv_udp(si, skb, dev, len, iph, ihl, flush_on_find, pppoe);
 	}
 
 	if (IPPROTO_TCP == next_hdr) {
-		return sfe_ipv6_recv_tcp(si, skb, dev, len, iph, ihl, flush_on_find);
+		return sfe_ipv6_recv_tcp(si, skb, dev, len, iph, ihl, flush_on_find, pppoe);
 	}
 
 	if (IPPROTO_ICMPV6 == next_hdr) {
@@ -2851,6 +2986,15 @@ int sfe_ipv6_create_rule(struct sfe_connection_create *sic)
 		}
 	}
 
+	if (sic->flags & SFE_CREATE_FLAG_PPPOE_ENCAP) {
+		original_cm->pppoe_session_id = sic->pppoe_session_id;
+		memcpy(original_cm->pppoe_remote_mac, sic->pppoe_server_mac, ETH_ALEN);
+		memcpy(original_cm->xmit_src_mac, sic->pppoe_client_mac, ETH_ALEN);
+		memcpy(original_cm->xmit_dest_mac, sic->pppoe_server_mac, ETH_ALEN);
+		original_cm->flags |= SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
+				      SFE_IPV6_CONNECTION_MATCH_FLAG_WRITE_L2_HDR;
+	}
+
 	/*
 	 * Fill in the "reply" direction connection matching object.
 	 */
@@ -2910,6 +3054,11 @@ int sfe_ipv6_create_rule(struct sfe_connection_create *sic)
 		}
 	}
 
+	if (sic->flags & SFE_CREATE_FLAG_PPPOE_DECAP) {
+		reply_cm->pppoe_session_id = sic->pppoe_session_id;
+		memcpy(reply_cm->pppoe_remote_mac, sic->pppoe_server_mac, ETH_ALEN);
+		reply_cm->flags |= SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP;
+	}
 
 	if (!sfe_ipv6_addr_equal(sic->dest_ip.ip6, sic->dest_ip_xlate.ip6) || sic->dest_port != sic->dest_port_xlate) {
 		original_cm->flags |= SFE_IPV6_CONNECTION_MATCH_FLAG_XLATE_DEST;
@@ -3098,6 +3247,45 @@ another_round:
 		goto another_round;
 	}
 }
+
+/*
+ * sfe_ipv6_destroy_all_rules_for_pppoe()
+ *	Destroy all accelerated connections belonging to a PPPoE session.
+ */
+void sfe_ipv6_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid)
+{
+	struct sfe_ipv6 *si = &__si6;
+	struct sfe_ipv6_connection *c;
+
+another_round:
+	spin_lock_bh(&si->lock);
+
+	for (c = si->all_connections_head; c; c = c->all_connections_next) {
+		struct sfe_ipv6_connection_match *orig_cm = c->original_match;
+		struct sfe_ipv6_connection_match *reply_cm = c->reply_match;
+		bool orig_match = (orig_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) &&
+				  orig_cm->pppoe_session_id == sid &&
+				  orig_cm->xmit_dev == eth_dev;
+		bool reply_match = (reply_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP) &&
+				   reply_cm->pppoe_session_id == sid &&
+				   reply_cm->match_dev == eth_dev;
+
+		if (orig_match || reply_match)
+			break;
+	}
+
+	if (c) {
+		sfe_ipv6_remove_connection(si, c);
+	}
+
+	spin_unlock_bh(&si->lock);
+
+	if (c) {
+		sfe_ipv6_flush_connection(si, c, SFE_SYNC_REASON_DESTROY);
+		goto another_round;
+	}
+}
+EXPORT_SYMBOL_GPL(sfe_ipv6_destroy_all_rules_for_pppoe);
 
 /*
  * sfe_ipv6_periodic_sync()
@@ -3297,6 +3485,9 @@ static bool sfe_ipv6_debug_dev_read_connections_connection(struct sfe_ipv6 *si, 
 	u64 dest_rx_bytes;
 	u64 last_sync_jiffies;
 	u32 mark, src_priority, dest_priority, src_dscp, dest_dscp;
+	char pppoe_info[64] = "";
+	u16 pppoe_sid = 0;
+	u8 pppoe_mac[ETH_ALEN] = {0};
 #ifdef CONFIG_NF_FLOW_COOKIE
 	int src_flow_cookie, dst_flow_cookie;
 #endif
@@ -3348,6 +3539,17 @@ static bool sfe_ipv6_debug_dev_read_connections_connection(struct sfe_ipv6 *si, 
 	src_flow_cookie = original_cm->flow_cookie;
 	dst_flow_cookie = reply_cm->flow_cookie;
 #endif
+	if (original_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) {
+		pppoe_sid = original_cm->pppoe_session_id;
+		memcpy(pppoe_mac, original_cm->pppoe_remote_mac, ETH_ALEN);
+	} else if (reply_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP) {
+		pppoe_sid = reply_cm->pppoe_session_id;
+		memcpy(pppoe_mac, reply_cm->pppoe_remote_mac, ETH_ALEN);
+	}
+	if (pppoe_sid)
+		snprintf(pppoe_info, sizeof(pppoe_info),
+			 "pppoe_sid=\"%u\" pppoe_server_mac=\"%pM\" ",
+			 pppoe_sid, pppoe_mac);
 	dev_hold(src_dev);
 	dev_hold(dest_dev);
 	spin_unlock_bh(&si->lock);
@@ -3367,6 +3569,7 @@ static bool sfe_ipv6_debug_dev_read_connections_connection(struct sfe_ipv6 *si, 
 #ifdef CONFIG_NF_FLOW_COOKIE
 				"src_flow_cookie=\"%d\" dst_flow_cookie=\"%d\" "
 #endif
+				"%s"
 				"last_sync=\"%llu\" "
 				"mark=\"%08x\" />\n",
 				protocol,
@@ -3383,7 +3586,7 @@ static bool sfe_ipv6_debug_dev_read_connections_connection(struct sfe_ipv6 *si, 
 #ifdef CONFIG_NF_FLOW_COOKIE
 				src_flow_cookie, dst_flow_cookie,
 #endif
-				last_sync_jiffies, mark);
+				pppoe_info, last_sync_jiffies, mark);
 	dev_put(src_dev);
 	dev_put(dest_dev);
 

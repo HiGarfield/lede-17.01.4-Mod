@@ -15,7 +15,8 @@ endif
 obj-m += shortcut-fe-cm.o
 
 shortcut-fe-objs := \
-	sfe_ipv4.o
+	sfe_ipv4.o \
+	sfe_pppoe.o
 
 ifeq ($(SFE_SUPPORT_IPV6),y)
 shortcut-fe-ipv6-objs := \

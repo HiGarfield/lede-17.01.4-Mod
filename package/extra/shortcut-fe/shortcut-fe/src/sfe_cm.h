@@ -18,6 +18,8 @@
  * OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
+#include "sfe_pppoe.h"
+
 /*
  * connection flags.
  */
@@ -27,6 +29,10 @@
 					/* Indicates that we should remark priority of skb */
 #define SFE_CREATE_FLAG_REMARK_DSCP BIT(2)
 					/* Indicates that we should remark DSCP of packet */
+#define SFE_CREATE_FLAG_PPPOE_ENCAP BIT(3)
+					/* Encapsulate transmitted packet in PPPoE */
+#define SFE_CREATE_FLAG_PPPOE_DECAP BIT(4)
+					/* Incoming packet has a PPPoE header */
 
 /*
  * IPv6 address structure
@@ -79,6 +85,9 @@ struct sfe_connection_create {
 	u32 dest_priority;
 	u32 src_dscp;
 	u32 dest_dscp;
+	u16 pppoe_session_id;		/* Host order PPPoE session ID */
+	u8 pppoe_server_mac[ETH_ALEN];	/* PPPoE server (AC) MAC */
+	u8 pppoe_client_mac[ETH_ALEN];	/* PPPoE client (CPE) MAC */
 };
 
 /*
@@ -170,10 +179,11 @@ typedef void (*sfe_sync_rule_callback_t)(struct sfe_connection_sync *);
 /*
  * IPv4 APIs used by connection manager
  */
-int sfe_ipv4_recv(struct net_device *dev, struct sk_buff *skb);
+int sfe_ipv4_recv(struct net_device *dev, struct sk_buff *skb, struct sfe_pppoe_info *pppoe);
 int sfe_ipv4_create_rule(struct sfe_connection_create *sic);
 void sfe_ipv4_destroy_rule(struct sfe_connection_destroy *sid);
 void sfe_ipv4_destroy_all_rules_for_dev(struct net_device *dev);
+void sfe_ipv4_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid);
 void sfe_ipv4_register_sync_rule_callback(sfe_sync_rule_callback_t callback);
 void sfe_ipv4_update_rule(struct sfe_connection_create *sic);
 void sfe_ipv4_mark_rule(struct sfe_connection_mark *mark);
@@ -182,15 +192,16 @@ void sfe_ipv4_mark_rule(struct sfe_connection_mark *mark);
 /*
  * IPv6 APIs used by connection manager
  */
-int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb);
+int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb, struct sfe_pppoe_info *pppoe);
 int sfe_ipv6_create_rule(struct sfe_connection_create *sic);
 void sfe_ipv6_destroy_rule(struct sfe_connection_destroy *sid);
 void sfe_ipv6_destroy_all_rules_for_dev(struct net_device *dev);
+void sfe_ipv6_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid);
 void sfe_ipv6_register_sync_rule_callback(sfe_sync_rule_callback_t callback);
 void sfe_ipv6_update_rule(struct sfe_connection_create *sic);
 void sfe_ipv6_mark_rule(struct sfe_connection_mark *mark);
 #else
-static inline int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb)
+static inline int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb, struct sfe_pppoe_info *pppoe)
 {
 	return 0;
 }
@@ -206,6 +217,11 @@ static inline void sfe_ipv6_destroy_rule(struct sfe_connection_destroy *sid)
 }
 
 static inline void sfe_ipv6_destroy_all_rules_for_dev(struct net_device *dev)
+{
+	return;
+}
+
+static inline void sfe_ipv6_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid)
 {
 	return;
 }
