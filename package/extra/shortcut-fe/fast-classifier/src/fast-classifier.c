@@ -1358,13 +1358,29 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 	 */
 	if (sfe_pppoe_is_enabled()) {
 		struct net_device *ppp_dev = NULL;
+		struct net_device *in_ppp = NULL;
 		bool wan_src = false;
 
 		if ((dest_dev_tmp->flags & IFF_POINTOPOINT) &&
 		    dest_dev_tmp->type == ARPHRD_PPP) {
 			ppp_dev = dest_dev_tmp;
-		} else if ((src_dev_tmp->flags & IFF_POINTOPOINT) &&
-			   src_dev_tmp->type == ARPHRD_PPP) {
+		} else if (skb->skb_iif) {
+			/*
+			 * For inbound flows the ingress interface is the ppp
+			 * device that owns the wire session, which may differ
+			 * from the route lookup result in multi-dial setups.
+			 */
+			in_ppp = dev_get_by_index(&init_net, skb->skb_iif);
+			if (in_ppp &&
+			    (in_ppp->flags & IFF_POINTOPOINT) &&
+			    in_ppp->type == ARPHRD_PPP) {
+				ppp_dev = in_ppp;
+				wan_src = true;
+			}
+		}
+
+		if (!ppp_dev && (src_dev_tmp->flags & IFF_POINTOPOINT) &&
+		    src_dev_tmp->type == ARPHRD_PPP) {
 			ppp_dev = src_dev_tmp;
 			wan_src = true;
 		}
@@ -1392,6 +1408,9 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 				fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_PPPOE_NO_SESSION);
 			}
 		}
+
+		if (in_ppp)
+			dev_put(in_ppp);
 	}
 
 	sic.src_dev = src_dev;
