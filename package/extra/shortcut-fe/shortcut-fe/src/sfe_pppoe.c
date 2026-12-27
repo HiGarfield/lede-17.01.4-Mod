@@ -397,9 +397,12 @@ static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 static struct net_device *sfe_pppoe_find_ppp_dev_for_addr(bool is_v4, const void *addr)
 {
 	struct net_device *dev, *found = NULL;
+	bool ambiguous = false;
 
 	rcu_read_lock();
 	for_each_netdev_rcu(&init_net, dev) {
+		bool match = false;
+
 		if (!(dev->flags & IFF_POINTOPOINT) || dev->type != ARPHRD_PPP)
 			continue;
 
@@ -411,7 +414,7 @@ static struct net_device *sfe_pppoe_find_ppp_dev_for_addr(bool is_v4, const void
 				continue;
 			for (ifa = in_dev->ifa_list; ifa; ifa = ifa->ifa_next) {
 				if (ifa->ifa_local == *(const __be32 *)addr) {
-					found = dev;
+					match = true;
 					break;
 				}
 			}
@@ -423,22 +426,27 @@ static struct net_device *sfe_pppoe_find_ppp_dev_for_addr(bool is_v4, const void
 				continue;
 			list_for_each_entry_rcu(ifa, &in6_dev->addr_list, if_list) {
 				if (ipv6_addr_equal(&ifa->addr, (const struct in6_addr *)addr)) {
-					found = dev;
+					match = true;
 					break;
 				}
 			}
 		}
 
+		if (!match)
+			continue;
 		if (found) {
-			dev_hold(found);
+			ambiguous = true;
 			break;
 		}
+		found = dev;
 	}
+
+	if (found && !ambiguous)
+		dev_hold(found);
 	rcu_read_unlock();
 
-	return found;
+	return ambiguous ? NULL : found;
 }
-
 /*
  * sfe_pppoe_session_learn_addr()
  *	Associate a wire session with its pppX device using the local IP address
