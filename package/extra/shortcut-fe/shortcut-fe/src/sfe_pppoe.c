@@ -519,7 +519,9 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 
 		if (likely(pskb_may_pull(skb, sizeof(*iph)))) {
 			iph = (struct iphdr *)skb->data;
-			sfe_pppoe_session_learn_addr(dev, sid, server_mac, true, &iph->daddr);
+			if (likely(iph->version == 4))
+				sfe_pppoe_session_learn_addr(dev, sid, server_mac,
+							     true, &iph->daddr);
 		}
 		ret = sfe_ipv4_recv(dev, skb, &info);
 	} else {
@@ -528,7 +530,9 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 
 		if (likely(pskb_may_pull(skb, sizeof(*ip6h)))) {
 			ip6h = (struct ipv6hdr *)skb->data;
-			sfe_pppoe_session_learn_addr(dev, sid, server_mac, false, &ip6h->daddr);
+			if (likely(ip6h->version == 6))
+				sfe_pppoe_session_learn_addr(dev, sid, server_mac,
+							     false, &ip6h->daddr);
 		}
 		ret = sfe_pppoe_recv_ipv6(dev, skb, &info);
 #else
