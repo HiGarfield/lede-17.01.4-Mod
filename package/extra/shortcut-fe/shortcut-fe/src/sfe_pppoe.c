@@ -280,6 +280,11 @@ static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 	int i;
 
 	spin_lock_bh(&sfe_pppoe_lock);
+	if (!READ_ONCE(sfe_pppoe_enabled)) {
+		spin_unlock_bh(&sfe_pppoe_lock);
+		return;
+	}
+
 	s = sfe_pppoe_session_find(eth_dev, sid, server_mac);
 	if (s) {
 		memcpy(s->client_mac, client_mac, ETH_ALEN);
@@ -593,6 +598,11 @@ bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev, const void *local_addr,
 		return false;
 
 	spin_lock_bh(&sfe_pppoe_lock);
+	if (!READ_ONCE(sfe_pppoe_enabled)) {
+		spin_unlock_bh(&sfe_pppoe_lock);
+		return false;
+	}
+
 	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
 		struct sfe_pppoe_session *candidate = &sfe_pppoe_sessions[i];
 
