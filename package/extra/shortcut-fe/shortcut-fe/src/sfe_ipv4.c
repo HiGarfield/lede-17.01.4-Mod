@@ -363,6 +363,7 @@ enum sfe_ipv4_exception_events {
 	SFE_IPV4_EXCEPTION_EVENT_PPPOE_HEADER_MISSING,
 	SFE_IPV4_EXCEPTION_EVENT_PPPOE_NO_HEADROOM,
 	SFE_IPV4_EXCEPTION_EVENT_PPPOE_SESSION_GONE,
+	SFE_IPV4_EXCEPTION_EVENT_PPPOE_GSO,
 	SFE_IPV4_EXCEPTION_EVENT_LAST
 };
 
@@ -408,7 +409,8 @@ static char *sfe_ipv4_exception_events_string[SFE_IPV4_EXCEPTION_EVENT_LAST] = {
 	"PPPOE_SESSION_MISMATCH",
 	"PPPOE_HEADER_MISSING",
 	"PPPOE_NO_HEADROOM",
-	"PPPOE_SESSION_GONE"
+	"PPPOE_SESSION_GONE",
+	"PPPOE_GSO"
 };
 
 /*
@@ -1368,6 +1370,19 @@ static int sfe_ipv4_recv_udp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 		}
 	}
 
+	if (unlikely((cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) &&
+		     skb_is_gso(skb))) {
+		/*
+		 * The network stack has no GSO handler for ETH_P_PPP_SES, so
+		 * avoid dropping the packet by letting the Linux PPP path
+		 * segment it.
+		 */
+		si->exception_events[SFE_IPV4_EXCEPTION_EVENT_PPPOE_GSO]++;
+		si->packets_not_forwarded++;
+		spin_unlock_bh(&si->lock);
+		return 0;
+	}
+
 	pppoe_encap_event = sfe_ipv4_pppoe_encap_check(cm, skb);
 	if (unlikely(pppoe_encap_event)) {
 		struct sfe_ipv4_connection *c = cm->connection;
@@ -1839,6 +1854,19 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 			sfe_ipv4_flush_sfe_ipv4_connection(si, c, SFE_SYNC_REASON_FLUSH);
 			return 0;
 		}
+	}
+
+	if (unlikely((cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) &&
+		     skb_is_gso(skb))) {
+		/*
+		 * The network stack has no GSO handler for ETH_P_PPP_SES, so
+		 * avoid dropping the packet by letting the Linux PPP path
+		 * segment it.
+		 */
+		si->exception_events[SFE_IPV4_EXCEPTION_EVENT_PPPOE_GSO]++;
+		si->packets_not_forwarded++;
+		spin_unlock_bh(&si->lock);
+		return 0;
 	}
 
 	pppoe_encap_event = sfe_ipv4_pppoe_encap_check(cm, skb);
