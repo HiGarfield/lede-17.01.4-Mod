@@ -50,10 +50,6 @@ struct sfe_pppoe_session {
 	u8 client_mac[ETH_ALEN];
 	struct net_device *eth_dev;		/* Held while in_use */
 	struct net_device *ppp_dev;		/* Held while in_use, may be NULL */
-	__be32 local_ip4;			/* Confirmed local IPv4 address */
-	struct in6_addr local_ip6;		/* Confirmed local IPv6 address */
-	bool local_ip4_valid;
-	bool local_ip6_valid;
 	__be32 last_ip4;			/* Last address looked up */
 	struct in6_addr last_ip6;
 	bool last_ip4_valid;
@@ -538,13 +534,6 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 	spin_lock_bh(&sfe_pppoe_lock);
 	s = sfe_pppoe_session_find(eth_dev, sid, server_mac);
 	if (s && !s->ppp_dev) {
-		if (is_v4) {
-			s->local_ip4 = *(const __be32 *)addr;
-			s->local_ip4_valid = true;
-		} else {
-			s->local_ip6 = *(const struct in6_addr *)addr;
-			s->local_ip6_valid = true;
-		}
 		s->ppp_dev = ppp_dev;
 		ppp_dev = NULL;		/* Ownership transferred to the session */
 		DEBUG_INFO("PPPoE session %u bound to %s\n", sid, s->ppp_dev->name);
@@ -756,21 +745,21 @@ EXPORT_SYMBOL_GPL(sfe_pppoe_add_header);
 
 /*
  * sfe_pppoe_find_for_rule()
- *	Resolve an active PPPoE session for a PPP network device so that the
- *	connection manager can construct PPPoE encap/decap rules.
+ *	Resolve an active PPPoE session that is bound to a PPP network device so
+ *	that the connection manager can construct PPPoE encap/decap rules.
  *
- * Prefer an explicitly bound session; otherwise try to bind by the local IP
- * address seen on the wire; finally use the sole active session if only one
- * PPPoE session exists.  Returns false when PPPoE offload is not possible and
- * the caller should fall back to the standard pppX transmit path.
+ * Sessions are only bound to a ppp device after a local address observed in
+ * PPPoE traffic matched that device, which avoids confusing the PPPoE underlay
+ * with unrelated PPP interfaces (PPTP, L2TP, serial, etc.).  Returns false
+ * when no binding exists and the caller should use the standard pppX path.
  */
-bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev, const void *local_addr,
-			     bool is_v4, struct sfe_pppoe_session_info *info)
+bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev,
+			     struct sfe_pppoe_session_info *info)
 {
 	struct sfe_pppoe_session *s = NULL;
 	struct net_device *eth_dev = NULL;
 	struct net_device *bound_ppp_dev = NULL;
-	int i, count = 0;
+	int i;
 
 	if (!sfe_pppoe_is_enabled() || !ppp_dev ||
 	    !(ppp_dev->flags & IFF_POINTOPOINT) || ppp_dev->type != ARPHRD_PPP)
@@ -785,65 +774,19 @@ bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev, const void *local_addr,
 	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
 		struct sfe_pppoe_session *candidate = &sfe_pppoe_sessions[i];
 
-		if (!candidate->in_use ||
-		    (candidate->eth_dev->priv_flags & IFF_BRIDGE_PORT))
+		if (!candidate->in_use || candidate->ppp_dev != ppp_dev)
 			continue;
-		count++;
-		if (candidate->ppp_dev == ppp_dev) {
-			s = candidate;
-			break;
-		}
-	}
-
-	if (!s && local_addr) {
-		for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
-			struct sfe_pppoe_session *candidate = &sfe_pppoe_sessions[i];
-
-			if (!candidate->in_use || candidate->ppp_dev ||
-			    (candidate->eth_dev->priv_flags & IFF_BRIDGE_PORT))
-				continue;
-			if ((is_v4 && candidate->local_ip4_valid &&
-			     candidate->local_ip4 == *(const __be32 *)local_addr) ||
-			    (!is_v4 && candidate->local_ip6_valid &&
-			     ipv6_addr_equal(&candidate->local_ip6,
-					     (const struct in6_addr *)local_addr))) {
-				s = candidate;
-				break;
-			}
-		}
-		if (s) {
-			s->ppp_dev = ppp_dev;
-			dev_hold(ppp_dev);
-		}
-	}
-
-	if (!s && count == 1) {
-		for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
-			struct sfe_pppoe_session *candidate = &sfe_pppoe_sessions[i];
-
-			if (candidate->in_use &&
-			    !(candidate->eth_dev->priv_flags & IFF_BRIDGE_PORT)) {
-				s = candidate;
-				break;
-			}
-		}
-		if (s) {
-			if (!s->ppp_dev) {
-				s->ppp_dev = ppp_dev;
-				dev_hold(ppp_dev);
-			} else if (s->ppp_dev != ppp_dev) {
-				/* Session belongs to a different ppp device. */
-				s = NULL;
-			}
-		}
+		if (candidate->eth_dev->priv_flags & IFF_BRIDGE_PORT)
+			continue;
+		s = candidate;
+		break;
 	}
 
 	if (s) {
 		eth_dev = s->eth_dev;
 		dev_hold(eth_dev);
 		bound_ppp_dev = s->ppp_dev;
-		if (bound_ppp_dev)
-			dev_hold(bound_ppp_dev);
+		dev_hold(bound_ppp_dev);
 		info->sid = s->sid;
 		memcpy(info->server_mac, s->server_mac, ETH_ALEN);
 		memcpy(info->client_mac, s->client_mac, ETH_ALEN);
@@ -855,8 +798,7 @@ bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev, const void *local_addr,
 
 	info->eth_dev = eth_dev;
 	info->ppp_dev = bound_ppp_dev;
-	info->mtu = bound_ppp_dev ? bound_ppp_dev->mtu :
-		    (eth_dev->mtu > SFE_PPPOE_SES_HLEN ? eth_dev->mtu - SFE_PPPOE_SES_HLEN : 0);
+	info->mtu = bound_ppp_dev->mtu;
 
 	return true;
 }

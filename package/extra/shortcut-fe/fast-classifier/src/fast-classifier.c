@@ -1370,13 +1370,7 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 		}
 
 		if (ppp_dev) {
-			/*
-			 * Try the translated source (local WAN address for
-			 * outbound NAT) and the destination (local WAN address
-			 * for inbound NAT) as session binding candidates.
-			 */
-			if (sfe_pppoe_find_for_rule(ppp_dev, &sic.src_ip_xlate, is_v4, &pppoe_info) ||
-			    sfe_pppoe_find_for_rule(ppp_dev, &sic.dest_ip, is_v4, &pppoe_info)) {
+			if (sfe_pppoe_find_for_rule(ppp_dev, &pppoe_info)) {
 				pppoe_rule = true;
 				pppoe_src = wan_src;
 				sic.pppoe_session_id = pppoe_info.sid;
