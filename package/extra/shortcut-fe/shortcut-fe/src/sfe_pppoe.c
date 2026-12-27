@@ -500,7 +500,12 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 {
 	struct sfe_pppoe_session *s;
 	struct net_device *ppp_dev = NULL;
+	struct net_device *old_eth_devs[SFE_PPPOE_MAX_SESSIONS];
+	u16 old_sids[SFE_PPPOE_MAX_SESSIONS];
+	struct net_device *bound_dev = NULL;
+	int old_count = 0;
 	bool need_lookup = false;
+	int i;
 
 	spin_lock_bh(&sfe_pppoe_lock);
 	s = sfe_pppoe_session_find(eth_dev, sid, server_mac);
@@ -534,11 +539,35 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 	spin_lock_bh(&sfe_pppoe_lock);
 	s = sfe_pppoe_session_find(eth_dev, sid, server_mac);
 	if (s && !s->ppp_dev) {
+		/*
+		 * A ppp device must map to a single PPPoE session.  Drop any
+		 * stale session still bound to this device (for example after
+		 * a re-dial that reused the ppp interface).
+		 */
+		for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
+			struct sfe_pppoe_session *o = &sfe_pppoe_sessions[i];
+
+			if (!o->in_use || o == s || o->ppp_dev != ppp_dev)
+				continue;
+			old_eth_devs[old_count] = o->eth_dev;
+			old_sids[old_count] = o->sid;
+			old_count++;
+			memset(o, 0, sizeof(*o));
+		}
+
+		bound_dev = ppp_dev;
 		s->ppp_dev = ppp_dev;
 		ppp_dev = NULL;		/* Ownership transferred to the session */
 		DEBUG_INFO("PPPoE session %u bound to %s\n", sid, s->ppp_dev->name);
 	}
 	spin_unlock_bh(&sfe_pppoe_lock);
+
+	for (i = 0; i < old_count; i++) {
+		sfe_ipv4_destroy_all_rules_for_pppoe(old_eth_devs[i], old_sids[i]);
+		sfe_pppoe_flush_ipv6(old_eth_devs[i], old_sids[i]);
+		dev_put(old_eth_devs[i]);
+		dev_put(bound_dev);
+	}
 
 	if (ppp_dev)
 		dev_put(ppp_dev);
