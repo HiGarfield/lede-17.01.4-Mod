@@ -1,4 +1,4 @@
-local m, s, enabled, bridge, offload_at_pkts
+local m, s, enabled, bridge, offload_at_pkts, pppoe
 local SYS = require "luci.sys"
 
 if SYS.call("lsmod | grep -qw \'^fast_classifier\'") == 0 then
@@ -28,6 +28,12 @@ offload_at_pkts.description = translate("Start acceleration after how many packe
 offload_at_pkts.datatype = "and(uinteger,min(4))"
 offload_at_pkts.placeholder = 128
 offload_at_pkts:depends("enabled", "1")
+
+pppoe = s:option(Flag, "pppoe", translate("PPPoE acceleration"))
+pppoe.description = translate("Enable PPPoE offload")
+pppoe.default = "1"
+pppoe.rmempty = false
+pppoe:depends("enabled", "1")
 
 function m.on_after_commit(self)
     os.execute("/etc/init.d/sfe restart >/dev/null 2>&1 &")
