@@ -37,6 +37,7 @@
 #endif
 
 #define SFE_PPPOE_MAX_SESSIONS 32
+#define SFE_PPPOE_BIND_RETRY (HZ / 10)
 
 /*
  * One learned PPPoE session.  The session is identified by the tuple
@@ -54,6 +55,8 @@ struct sfe_pppoe_session {
 	struct in6_addr last_ip6;
 	bool last_ip4_valid;
 	bool last_ip6_valid;
+	unsigned long last_lookup4;		/* Last IPv4 binding lookup attempt */
+	unsigned long last_lookup6;		/* Last IPv6 binding lookup attempt */
 	unsigned long last_seen;
 };
 
@@ -486,17 +489,23 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 	if (s && !s->ppp_dev) {
 		if (is_v4) {
 			if (!s->last_ip4_valid ||
-			    s->last_ip4 != *(const __be32 *)addr) {
+			    s->last_ip4 != *(const __be32 *)addr ||
+			    time_after_eq(jiffies,
+					  s->last_lookup4 + SFE_PPPOE_BIND_RETRY)) {
 				s->last_ip4 = *(const __be32 *)addr;
 				s->last_ip4_valid = true;
+				s->last_lookup4 = jiffies;
 				need_lookup = true;
 			}
 		} else {
 			if (!s->last_ip6_valid ||
 			    !ipv6_addr_equal(&s->last_ip6,
-					     (const struct in6_addr *)addr)) {
+					     (const struct in6_addr *)addr) ||
+			    time_after_eq(jiffies,
+					  s->last_lookup6 + SFE_PPPOE_BIND_RETRY)) {
 				s->last_ip6 = *(const struct in6_addr *)addr;
 				s->last_ip6_valid = true;
+				s->last_lookup6 = jiffies;
 				need_lookup = true;
 			}
 		}
