@@ -1359,13 +1359,23 @@ static int sfe_ipv4_recv_udp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 	if (unlikely(pppoe || (cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_DECAP))) {
 		if (!sfe_ipv4_pppoe_decap_ok(cm, pppoe)) {
 			struct sfe_ipv4_connection *c = cm->connection;
+			bool pppoe_pkt = pppoe != NULL;
+			u16 pkt_sid __maybe_unused = pppoe ? pppoe->sid : 0;
+			u16 rule_sid __maybe_unused = cm->pppoe_session_id;
+
+			if (pppoe_pkt)
+				si->exception_events[SFE_IPV4_EXCEPTION_EVENT_PPPOE_SESSION_MISMATCH]++;
+			else
+				si->exception_events[SFE_IPV4_EXCEPTION_EVENT_PPPOE_HEADER_MISSING]++;
 			sfe_ipv4_remove_sfe_ipv4_connection(si, c);
-			si->exception_events[pppoe ? SFE_IPV4_EXCEPTION_EVENT_PPPOE_SESSION_MISMATCH :
-						     SFE_IPV4_EXCEPTION_EVENT_PPPOE_HEADER_MISSING]++;
 			si->packets_not_forwarded++;
 			spin_unlock_bh(&si->lock);
 
-			DEBUG_TRACE("PPPoE session mismatch on UDP flow\n");
+			if (pppoe_pkt)
+				DEBUG_TRACE("PPPoE session mismatch on UDP flow: sid %u, rule sid %u\n",
+					    pkt_sid, rule_sid);
+			else
+				DEBUG_TRACE("PPPoE header missing on UDP flow\n");
 			sfe_ipv4_flush_sfe_ipv4_connection(si, c, SFE_SYNC_REASON_FLUSH);
 			return 0;
 		}
@@ -1392,7 +1402,15 @@ static int sfe_ipv4_recv_udp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 		si->packets_not_forwarded++;
 		spin_unlock_bh(&si->lock);
 
-		DEBUG_TRACE("PPPoE encap check failed (%d) on UDP flow\n", pppoe_encap_event);
+		{
+			u16 rule_sid __maybe_unused = cm->pppoe_session_id;
+
+			if (pppoe_encap_event == SFE_IPV4_EXCEPTION_EVENT_PPPOE_NO_HEADROOM)
+				DEBUG_TRACE("insufficient headroom for PPPoE encap on UDP flow\n");
+			else
+				DEBUG_TRACE("PPPoE session gone for encap on UDP flow: sid %u\n",
+					    rule_sid);
+		}
 		sfe_ipv4_flush_sfe_ipv4_connection(si, c, SFE_SYNC_REASON_FLUSH);
 		return 0;
 	}
@@ -1849,13 +1867,23 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 	if (unlikely(pppoe || (cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_DECAP))) {
 		if (!sfe_ipv4_pppoe_decap_ok(cm, pppoe)) {
 			struct sfe_ipv4_connection *c = cm->connection;
+			bool pppoe_pkt = pppoe != NULL;
+			u16 pkt_sid __maybe_unused = pppoe ? pppoe->sid : 0;
+			u16 rule_sid __maybe_unused = cm->pppoe_session_id;
+
+			if (pppoe_pkt)
+				si->exception_events[SFE_IPV4_EXCEPTION_EVENT_PPPOE_SESSION_MISMATCH]++;
+			else
+				si->exception_events[SFE_IPV4_EXCEPTION_EVENT_PPPOE_HEADER_MISSING]++;
 			sfe_ipv4_remove_sfe_ipv4_connection(si, c);
-			si->exception_events[pppoe ? SFE_IPV4_EXCEPTION_EVENT_PPPOE_SESSION_MISMATCH :
-						     SFE_IPV4_EXCEPTION_EVENT_PPPOE_HEADER_MISSING]++;
 			si->packets_not_forwarded++;
 			spin_unlock_bh(&si->lock);
 
-			DEBUG_TRACE("PPPoE session mismatch on TCP flow\n");
+			if (pppoe_pkt)
+				DEBUG_TRACE("PPPoE session mismatch on TCP flow: sid %u, rule sid %u\n",
+					    pkt_sid, rule_sid);
+			else
+				DEBUG_TRACE("PPPoE header missing on TCP flow\n");
 			sfe_ipv4_flush_sfe_ipv4_connection(si, c, SFE_SYNC_REASON_FLUSH);
 			return 0;
 		}
@@ -1882,7 +1910,15 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 		si->packets_not_forwarded++;
 		spin_unlock_bh(&si->lock);
 
-		DEBUG_TRACE("PPPoE encap check failed (%d) on TCP flow\n", pppoe_encap_event);
+		{
+			u16 rule_sid __maybe_unused = cm->pppoe_session_id;
+
+			if (pppoe_encap_event == SFE_IPV4_EXCEPTION_EVENT_PPPOE_NO_HEADROOM)
+				DEBUG_TRACE("insufficient headroom for PPPoE encap on TCP flow\n");
+			else
+				DEBUG_TRACE("PPPoE session gone for encap on TCP flow: sid %u\n",
+					    rule_sid);
+		}
 		sfe_ipv4_flush_sfe_ipv4_connection(si, c, SFE_SYNC_REASON_FLUSH);
 		return 0;
 	}

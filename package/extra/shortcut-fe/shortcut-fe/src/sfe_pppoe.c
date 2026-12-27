@@ -574,12 +574,16 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 
 	eth = eth_hdr(skb);
 	ph = (struct pppoe_hdr *)skb->data;
-	if (unlikely(ph->ver != 1 || ph->type != 1))
+	if (unlikely(ph->ver != 1 || ph->type != 1)) {
+		DEBUG_TRACE("invalid PPPoE header version %u type %u\n", ph->ver, ph->type);
 		return 0;
+	}
 
 	sid = ntohs(ph->sid);
-	if (unlikely(sid == 0))
+	if (unlikely(sid == 0)) {
+		DEBUG_TRACE("PPPoE frame without session id (code %#x)\n", ph->code);
 		return 0;
+	}
 
 	if (ph->code == SFE_PPPOE_CODE_PADT) {
 		/* PADT may be sent by either the server or the client. */
@@ -591,16 +595,21 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 		sfe_pppoe_session_learn(dev, sid, eth->h_source, eth->h_dest);
 		return 0;
 	}
-	if (unlikely(ph->code != SFE_PPPOE_CODE_SESSION))
+	if (unlikely(ph->code != SFE_PPPOE_CODE_SESSION)) {
+		DEBUG_TRACE("unsupported PPPoE code %#x\n", ph->code);
 		return 0;
+	}
 
 	/*
 	 * The PPPoE length field covers the 2-byte PPP protocol plus the
 	 * encapsulated payload.  Reject truncated frames and let Linux drop them.
 	 */
 	if (unlikely(ntohs(ph->length) < SFE_PPP_PROTOCOL_LEN ||
-		     skb->len < (sizeof(struct pppoe_hdr) + ntohs(ph->length))))
+		     skb->len < (sizeof(struct pppoe_hdr) + ntohs(ph->length)))) {
+		DEBUG_TRACE("truncated PPPoE frame: skb len %u, PPPoE length %u\n",
+			    skb->len, ntohs(ph->length));
 		return 0;
+	}
 
 	if (unlikely(!pskb_may_pull(skb, SFE_PPPOE_SES_HLEN)))
 		return 0;
@@ -615,6 +624,8 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 		break;
 	default:
 		/* LCP, IPCP, MPLS, etc. always take the slow path. */
+		DEBUG_TRACE("unsupported PPP protocol %#x in PPPoE frame\n",
+			    ntohs(ppp->protocol));
 		return 0;
 	}
 
@@ -623,8 +634,10 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	sfe_pppoe_session_learn(dev, sid, server_mac, client_mac);
 
 	/* Never offload traffic for a session that is not tracked. */
-	if (unlikely(!sfe_pppoe_session_active(dev, sid, server_mac)))
+	if (unlikely(!sfe_pppoe_session_active(dev, sid, server_mac))) {
+		DEBUG_TRACE("PPPoE session %u on %s is not tracked\n", sid, dev->name);
 		return 0;
+	}
 
 	/*
 	 * Strip the PPPoE + PPP headers before handing the packet to the L3
