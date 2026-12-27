@@ -346,6 +346,7 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 	struct nf_conntrack_tuple reply_tuple;
 	struct sfe_pppoe_session_info pppoe_info;
 	bool pppoe_rule = false;
+	bool pppoe_src = false;
 	struct sk_buff *tmp_skb = NULL;
 	SFE_NF_CONN_ACCT(acct);
 
@@ -714,38 +715,60 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 	}
 
 	/*
-	 * If the output route goes over a PPPoE PPP interface, resolve the
-	 * underlying Ethernet session and build PPPoE encap/decap rules.  When
-	 * no session is known we keep the pppX device and fall back to the
-	 * standard Linux PPPoE transmit path.
+	 * If either side of the connection is a PPPoE PPP interface, resolve
+	 * the underlying Ethernet session and build PPPoE encap/decap rules.
+	 * When no session is known keep the pppX device and fall back to the
+	 * standard Linux PPPoE path.
 	 */
-	if (sfe_pppoe_is_enabled() &&
-	    (dest_dev_tmp->flags & IFF_POINTOPOINT) &&
-	    dest_dev_tmp->type == ARPHRD_PPP) {
-		/*
-		 * Try the translated source (local WAN address for outbound NAT)
-		 * and the destination (local WAN address for inbound DNAT).
-		 */
-		if (sfe_pppoe_find_for_rule(dest_dev_tmp, &sic.src_ip_xlate, is_v4, &pppoe_info) ||
-		    sfe_pppoe_find_for_rule(dest_dev_tmp, &sic.dest_ip, is_v4, &pppoe_info)) {
-			pppoe_rule = true;
-			dest_dev = pppoe_info.eth_dev;
-			sic.pppoe_session_id = pppoe_info.sid;
-			memcpy(sic.pppoe_server_mac, pppoe_info.server_mac, ETH_ALEN);
-			memcpy(sic.pppoe_client_mac, pppoe_info.client_mac, ETH_ALEN);
-			memcpy(sic.dest_mac_xlate, pppoe_info.server_mac, ETH_ALEN);
-			memcpy(sic.src_mac_xlate, pppoe_info.client_mac, ETH_ALEN);
-			sic.flags |= SFE_CREATE_FLAG_PPPOE_ENCAP | SFE_CREATE_FLAG_PPPOE_DECAP;
-		} else {
-			sfe_cm_incr_exceptions(SFE_CM_EXCEPTION_PPPOE_NO_SESSION);
+	if (sfe_pppoe_is_enabled()) {
+		struct net_device *ppp_dev = NULL;
+		bool wan_src = false;
+
+		if ((dest_dev_tmp->flags & IFF_POINTOPOINT) &&
+		    dest_dev_tmp->type == ARPHRD_PPP) {
+			ppp_dev = dest_dev_tmp;
+		} else if ((src_dev_tmp->flags & IFF_POINTOPOINT) &&
+			   src_dev_tmp->type == ARPHRD_PPP) {
+			ppp_dev = src_dev_tmp;
+			wan_src = true;
+		}
+
+		if (ppp_dev) {
+			/*
+			 * Try the translated source (local WAN address for
+			 * outbound NAT) and the destination (local WAN address
+			 * for inbound NAT) as session binding candidates.
+			 */
+			if (sfe_pppoe_find_for_rule(ppp_dev, &sic.src_ip_xlate, is_v4, &pppoe_info) ||
+			    sfe_pppoe_find_for_rule(ppp_dev, &sic.dest_ip, is_v4, &pppoe_info)) {
+				pppoe_rule = true;
+				pppoe_src = wan_src;
+				sic.pppoe_session_id = pppoe_info.sid;
+				memcpy(sic.pppoe_server_mac, pppoe_info.server_mac, ETH_ALEN);
+				memcpy(sic.pppoe_client_mac, pppoe_info.client_mac, ETH_ALEN);
+				sic.flags |= SFE_CREATE_FLAG_PPPOE_ENCAP |
+					     SFE_CREATE_FLAG_PPPOE_DECAP;
+				if (pppoe_src) {
+					sic.flags |= SFE_CREATE_FLAG_PPPOE_SRC;
+					src_dev = pppoe_info.eth_dev;
+					memcpy(sic.src_mac, pppoe_info.server_mac, ETH_ALEN);
+					memcpy(sic.src_mac_xlate, pppoe_info.client_mac, ETH_ALEN);
+				} else {
+					dest_dev = pppoe_info.eth_dev;
+					memcpy(sic.dest_mac_xlate, pppoe_info.server_mac, ETH_ALEN);
+					memcpy(sic.src_mac_xlate, pppoe_info.client_mac, ETH_ALEN);
+				}
+			} else {
+				sfe_cm_incr_exceptions(SFE_CM_EXCEPTION_PPPOE_NO_SESSION);
+			}
 		}
 	}
 
 	sic.src_dev = src_dev;
 	sic.dest_dev = dest_dev;
 
-	sic.src_mtu = src_dev->mtu;
-	sic.dest_mtu = pppoe_rule ? pppoe_info.mtu : dest_dev->mtu;
+	sic.src_mtu = (pppoe_rule && pppoe_src) ? pppoe_info.mtu : src_dev->mtu;
+	sic.dest_mtu = (pppoe_rule && !pppoe_src) ? pppoe_info.mtu : dest_dev->mtu;
 
 	if (likely(is_v4)) {
 		sfe_ipv4_create_rule(&sic);

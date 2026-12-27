@@ -2896,9 +2896,11 @@ int sfe_ipv6_create_rule(struct sfe_connection_create *sic)
 	struct sfe_ipv6_connection_match *reply_cm;
 	struct net_device *dest_dev;
 	struct net_device *src_dev;
+	bool pppoe_src;
 
 	dest_dev = sic->dest_dev;
 	src_dev = sic->src_dev;
+	pppoe_src = (sic->flags & SFE_CREATE_FLAG_PPPOE_SRC) != 0;
 
 	if (unlikely((dest_dev->reg_state != NETREG_REGISTERED) ||
 		     (src_dev->reg_state != NETREG_REGISTERED))) {
@@ -3023,13 +3025,19 @@ int sfe_ipv6_create_rule(struct sfe_connection_create *sic)
 		}
 	}
 
-	if (sic->flags & SFE_CREATE_FLAG_PPPOE_ENCAP) {
+	if (!pppoe_src && (sic->flags & SFE_CREATE_FLAG_PPPOE_ENCAP)) {
 		original_cm->pppoe_session_id = sic->pppoe_session_id;
 		memcpy(original_cm->pppoe_remote_mac, sic->pppoe_server_mac, ETH_ALEN);
 		memcpy(original_cm->xmit_src_mac, sic->pppoe_client_mac, ETH_ALEN);
 		memcpy(original_cm->xmit_dest_mac, sic->pppoe_server_mac, ETH_ALEN);
 		original_cm->flags |= SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
 				      SFE_IPV6_CONNECTION_MATCH_FLAG_WRITE_L2_HDR;
+	}
+
+	if (pppoe_src && (sic->flags & SFE_CREATE_FLAG_PPPOE_DECAP)) {
+		original_cm->pppoe_session_id = sic->pppoe_session_id;
+		memcpy(original_cm->pppoe_remote_mac, sic->pppoe_server_mac, ETH_ALEN);
+		original_cm->flags |= SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP;
 	}
 
 	/*
@@ -3091,10 +3099,19 @@ int sfe_ipv6_create_rule(struct sfe_connection_create *sic)
 		}
 	}
 
-	if (sic->flags & SFE_CREATE_FLAG_PPPOE_DECAP) {
+	if (!pppoe_src && (sic->flags & SFE_CREATE_FLAG_PPPOE_DECAP)) {
 		reply_cm->pppoe_session_id = sic->pppoe_session_id;
 		memcpy(reply_cm->pppoe_remote_mac, sic->pppoe_server_mac, ETH_ALEN);
 		reply_cm->flags |= SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP;
+	}
+
+	if (pppoe_src && (sic->flags & SFE_CREATE_FLAG_PPPOE_ENCAP)) {
+		reply_cm->pppoe_session_id = sic->pppoe_session_id;
+		memcpy(reply_cm->pppoe_remote_mac, sic->pppoe_server_mac, ETH_ALEN);
+		memcpy(reply_cm->xmit_src_mac, sic->pppoe_client_mac, ETH_ALEN);
+		memcpy(reply_cm->xmit_dest_mac, sic->pppoe_server_mac, ETH_ALEN);
+		reply_cm->flags |= SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
+				   SFE_IPV6_CONNECTION_MATCH_FLAG_WRITE_L2_HDR;
 	}
 
 	if (!sfe_ipv6_addr_equal(sic->dest_ip.ip6, sic->dest_ip_xlate.ip6) || sic->dest_port != sic->dest_port_xlate) {
@@ -3300,12 +3317,20 @@ another_round:
 	for (c = si->all_connections_head; c; c = c->all_connections_next) {
 		struct sfe_ipv6_connection_match *orig_cm = c->original_match;
 		struct sfe_ipv6_connection_match *reply_cm = c->reply_match;
-		bool orig_match = (orig_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) &&
+		bool orig_match = (orig_cm->flags & (SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
+						     SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP)) &&
 				  orig_cm->pppoe_session_id == sid &&
-				  orig_cm->xmit_dev == eth_dev;
-		bool reply_match = (reply_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP) &&
+				  (((orig_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) &&
+				    orig_cm->xmit_dev == eth_dev) ||
+				   ((orig_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP) &&
+				    orig_cm->match_dev == eth_dev));
+		bool reply_match = (reply_cm->flags & (SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
+						      SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP)) &&
 				   reply_cm->pppoe_session_id == sid &&
-				   reply_cm->match_dev == eth_dev;
+				   (((reply_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) &&
+				     reply_cm->xmit_dev == eth_dev) ||
+				    ((reply_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP) &&
+				     reply_cm->match_dev == eth_dev));
 
 		if (orig_match || reply_match)
 			break;

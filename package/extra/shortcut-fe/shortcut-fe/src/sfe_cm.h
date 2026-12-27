@@ -33,6 +33,8 @@
 					/* Encapsulate transmitted packet in PPPoE */
 #define SFE_CREATE_FLAG_PPPOE_DECAP BIT(4)
 					/* Incoming packet has a PPPoE header */
+#define SFE_CREATE_FLAG_PPPOE_SRC BIT(5)
+					/* PPPoE WAN is on the src device side */
 
 /*
  * IPv6 address structure
