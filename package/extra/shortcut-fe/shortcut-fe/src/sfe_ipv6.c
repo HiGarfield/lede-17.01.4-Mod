@@ -591,7 +591,8 @@ static inline int sfe_ipv6_pppoe_encap_check(struct sfe_ipv6_connection_match *c
 				      cm->pppoe_remote_mac))
 		return SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE;
 
-	if (unlikely(skb_headroom(skb) < (ETH_HLEN + SFE_PPPOE_SES_HLEN)))
+	if (unlikely(skb_headroom(skb) <
+		     (cm->xmit_dev->hard_header_len + SFE_PPPOE_SES_HLEN)))
 		return SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM;
 
 	return 0;
