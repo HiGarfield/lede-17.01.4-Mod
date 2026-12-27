@@ -551,11 +551,18 @@ EXPORT_SYMBOL_GPL(sfe_pppoe_recv);
  *	skb->data must point to the L3 header and sufficient headroom for the
  *	PPPoE header plus the Ethernet header must already be guaranteed.
  */
-bool sfe_pppoe_add_header(struct sk_buff *skb, u16 sid, __be16 ppp_protocol)
+bool sfe_pppoe_add_header(struct sk_buff *skb, u16 sid, __be16 ppp_protocol,
+			  unsigned int l3_len)
 {
 	struct pppoe_hdr *ph;
 	struct sfe_ppp_hdr *ppp;
-	u16 payload_len = skb->len;
+
+	/*
+	 * The PPPoE length must cover only the PPP protocol field and the L3
+	 * packet, not any trailing Ethernet padding present in skb->len.
+	 */
+	if (unlikely(l3_len > (0xffff - SFE_PPP_PROTOCOL_LEN)))
+		return false;
 
 	if (unlikely(skb_headroom(skb) < (ETH_HLEN + SFE_PPPOE_SES_HLEN)))
 		return false;
@@ -565,7 +572,7 @@ bool sfe_pppoe_add_header(struct sk_buff *skb, u16 sid, __be16 ppp_protocol)
 	ph->type = 1;
 	ph->code = SFE_PPPOE_CODE_SESSION;
 	ph->sid = htons(sid);
-	ph->length = htons(payload_len + SFE_PPP_PROTOCOL_LEN);
+	ph->length = htons(l3_len + SFE_PPP_PROTOCOL_LEN);
 
 	ppp = (struct sfe_ppp_hdr *)(ph + 1);
 	ppp->protocol = ppp_protocol;

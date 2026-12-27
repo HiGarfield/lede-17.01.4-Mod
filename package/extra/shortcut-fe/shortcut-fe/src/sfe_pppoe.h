@@ -89,7 +89,8 @@ bool sfe_pppoe_session_active(struct net_device *eth_dev, u16 sid, const u8 *ser
 bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev, const void *local_addr,
 			     bool is_v4, struct sfe_pppoe_session_info *info);
 void sfe_pppoe_put_session_info(struct sfe_pppoe_session_info *info);
-bool sfe_pppoe_add_header(struct sk_buff *skb, u16 sid, __be16 ppp_protocol);
+bool sfe_pppoe_add_header(struct sk_buff *skb, u16 sid, __be16 ppp_protocol,
+			  unsigned int l3_len);
 void sfe_pppoe_register_ipv6_cb(sfe_pppoe_ipv6_recv_t recv_cb,
 				sfe_pppoe_ipv6_flush_t flush_cb);
 

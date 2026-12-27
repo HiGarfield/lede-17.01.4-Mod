@@ -1550,7 +1550,7 @@ static int sfe_ipv4_recv_udp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 		__be16 eth_proto = htons(ETH_P_IP);
 
 		if (unlikely(cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_ENCAP)) {
-			sfe_pppoe_add_header(skb, cm->pppoe_session_id, htons(PPP_IP));
+			sfe_pppoe_add_header(skb, cm->pppoe_session_id, htons(PPP_IP), len);
 			eth_proto = htons(ETH_P_PPP_SES);
 		}
 
@@ -2211,7 +2211,7 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 		__be16 eth_proto = htons(ETH_P_IP);
 
 		if (unlikely(cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_ENCAP)) {
-			sfe_pppoe_add_header(skb, cm->pppoe_session_id, htons(PPP_IP));
+			sfe_pppoe_add_header(skb, cm->pppoe_session_id, htons(PPP_IP), len);
 			eth_proto = htons(ETH_P_PPP_SES);
 		}
 

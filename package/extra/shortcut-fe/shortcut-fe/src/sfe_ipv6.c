@@ -1662,7 +1662,7 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		__be16 eth_proto = htons(ETH_P_IPV6);
 
 		if (unlikely(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP)) {
-			sfe_pppoe_add_header(skb, cm->pppoe_session_id, htons(PPP_IPV6));
+			sfe_pppoe_add_header(skb, cm->pppoe_session_id, htons(PPP_IPV6), len);
 			eth_proto = htons(ETH_P_PPP_SES);
 		}
 
@@ -2319,7 +2319,7 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		__be16 eth_proto = htons(ETH_P_IPV6);
 
 		if (unlikely(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP)) {
-			sfe_pppoe_add_header(skb, cm->pppoe_session_id, htons(PPP_IPV6));
+			sfe_pppoe_add_header(skb, cm->pppoe_session_id, htons(PPP_IPV6), len);
 			eth_proto = htons(ETH_P_PPP_SES);
 		}
 
