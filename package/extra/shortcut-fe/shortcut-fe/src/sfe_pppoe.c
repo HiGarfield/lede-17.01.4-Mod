@@ -61,6 +61,63 @@ static DEFINE_SPINLOCK(sfe_pppoe_lock);
 static bool sfe_pppoe_enabled = true;
 
 /*
+ * shortcut-fe-ipv6.ko depends on shortcut-fe.ko, so IPv6 operations are
+ * invoked through callbacks registered by sfe_ipv6_init() to avoid a circular
+ * module dependency.
+ */
+static sfe_pppoe_ipv6_recv_t sfe_pppoe_ipv6_recv_cb;
+static sfe_pppoe_ipv6_flush_t sfe_pppoe_ipv6_flush_cb;
+
+/*
+ * sfe_pppoe_register_ipv6_cb()
+ *	Register or unregister the IPv6 receive/flush callbacks.
+ */
+void sfe_pppoe_register_ipv6_cb(sfe_pppoe_ipv6_recv_t recv_cb,
+				sfe_pppoe_ipv6_flush_t flush_cb)
+{
+	rcu_assign_pointer(sfe_pppoe_ipv6_recv_cb, recv_cb);
+	rcu_assign_pointer(sfe_pppoe_ipv6_flush_cb, flush_cb);
+	synchronize_rcu();
+}
+EXPORT_SYMBOL_GPL(sfe_pppoe_register_ipv6_cb);
+
+#ifdef SFE_SUPPORT_IPV6
+/*
+ * sfe_pppoe_recv_ipv6()
+ *	Invoke the registered IPv6 receive handler, if any.
+ */
+static int sfe_pppoe_recv_ipv6(struct net_device *dev, struct sk_buff *skb,
+			       struct sfe_pppoe_info *info)
+{
+	sfe_pppoe_ipv6_recv_t cb;
+	int ret = 0;
+
+	rcu_read_lock();
+	cb = rcu_dereference(sfe_pppoe_ipv6_recv_cb);
+	if (cb)
+		ret = cb(dev, skb, info);
+	rcu_read_unlock();
+
+	return ret;
+}
+#endif
+
+/*
+ * sfe_pppoe_flush_ipv6()
+ *	Invoke the registered IPv6 flush handler, if any.
+ */
+static void sfe_pppoe_flush_ipv6(struct net_device *eth_dev, u16 sid)
+{
+	sfe_pppoe_ipv6_flush_t cb;
+
+	rcu_read_lock();
+	cb = rcu_dereference(sfe_pppoe_ipv6_flush_cb);
+	if (cb)
+		cb(eth_dev, sid);
+	rcu_read_unlock();
+}
+
+/*
  * sfe_pppoe_is_enabled()
  *	Return whether PPPoE acceleration is enabled.
  */
@@ -100,7 +157,7 @@ void sfe_pppoe_set_enabled(bool enable)
 		spin_unlock_bh(&sfe_pppoe_lock);
 
 		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid);
-		sfe_ipv6_destroy_all_rules_for_pppoe(eth_dev, sid);
+		sfe_pppoe_flush_ipv6(eth_dev, sid);
 		dev_put(eth_dev);
 	}
 }
@@ -167,7 +224,7 @@ static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid, const u
 	 * so that the slow path can take over seamlessly.
 	 */
 	sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid);
-	sfe_ipv6_destroy_all_rules_for_pppoe(eth_dev, sid);
+	sfe_pppoe_flush_ipv6(eth_dev, sid);
 
 	dev_put(eth_dev);
 	if (ppp_dev)
@@ -199,7 +256,7 @@ static void sfe_pppoe_session_flush_dev(struct net_device *dev)
 		spin_unlock_bh(&sfe_pppoe_lock);
 
 		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid);
-		sfe_ipv6_destroy_all_rules_for_pppoe(eth_dev, sid);
+		sfe_pppoe_flush_ipv6(eth_dev, sid);
 		dev_put(eth_dev);
 	}
 }
@@ -460,7 +517,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 			ip6h = (struct ipv6hdr *)skb->data;
 			sfe_pppoe_session_learn_addr(dev, sid, server_mac, false, &ip6h->daddr);
 		}
-		ret = sfe_ipv6_recv(dev, skb, &info);
+		ret = sfe_pppoe_recv_ipv6(dev, skb, &info);
 #else
 		ret = 0;
 #endif

@@ -76,6 +76,10 @@ struct sfe_pppoe_session_info {
 /*
  * PPPoE control and session API provided by shortcut-fe.ko.
  */
+typedef int (*sfe_pppoe_ipv6_recv_t)(struct net_device *dev, struct sk_buff *skb,
+				     struct sfe_pppoe_info *info);
+typedef void (*sfe_pppoe_ipv6_flush_t)(struct net_device *eth_dev, u16 sid);
+
 int sfe_pppoe_init(void);
 void sfe_pppoe_exit(void);
 bool sfe_pppoe_is_enabled(void);
@@ -86,5 +90,7 @@ bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev, const void *local_addr,
 			     bool is_v4, struct sfe_pppoe_session_info *info);
 void sfe_pppoe_put_session_info(struct sfe_pppoe_session_info *info);
 bool sfe_pppoe_add_header(struct sk_buff *skb, u16 sid, __be16 ppp_protocol);
+void sfe_pppoe_register_ipv6_cb(sfe_pppoe_ipv6_recv_t recv_cb,
+				sfe_pppoe_ipv6_flush_t flush_cb);
 
 #endif /* SHORTCUT_FE_SFE_PPPOE_H */
