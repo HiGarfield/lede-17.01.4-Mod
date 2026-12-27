@@ -198,10 +198,17 @@ static struct sfe_pppoe_session *sfe_pppoe_session_find(struct net_device *eth_d
  */
 bool sfe_pppoe_session_active(struct net_device *eth_dev, u16 sid, const u8 *server_mac)
 {
+	struct sfe_pppoe_session *s;
 	bool active;
 
 	spin_lock_bh(&sfe_pppoe_lock);
-	active = sfe_pppoe_session_find(eth_dev, sid, server_mac) != NULL;
+	s = sfe_pppoe_session_find(eth_dev, sid, server_mac);
+	if (s) {
+		s->last_seen = jiffies;
+		active = true;
+	} else {
+		active = false;
+	}
 	spin_unlock_bh(&sfe_pppoe_lock);
 
 	return active;
