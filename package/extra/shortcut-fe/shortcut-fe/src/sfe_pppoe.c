@@ -458,6 +458,14 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	if (!sfe_pppoe_is_enabled() || !dev || !skb_mac_header_was_set(skb))
 		return 0;
 
+	/*
+	 * PPPoE session traffic must be unicast to this station.  Drop frames
+	 * addressed elsewhere (e.g. seen while the interface is promiscuous)
+	 * before learning sessions or touching the skb.
+	 */
+	if (unlikely(skb->pkt_type != PACKET_HOST))
+		return 0;
+
 	if (unlikely(!pskb_may_pull(skb, SFE_PPPOE_SES_HLEN)))
 		return 0;
 
