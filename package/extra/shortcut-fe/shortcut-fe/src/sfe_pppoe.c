@@ -299,7 +299,7 @@ static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 	}
 	if (i == SFE_PPPOE_MAX_SESSIONS) {
 		spin_unlock_bh(&sfe_pppoe_lock);
-		DEBUG_WARN("PPPoE session table full, sid: %u\n", sid);
+		DEBUG_TRACE("PPPoE session table full, sid: %u\n", sid);
 		return;
 	}
 
