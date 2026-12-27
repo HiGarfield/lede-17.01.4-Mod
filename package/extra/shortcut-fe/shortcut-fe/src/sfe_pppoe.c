@@ -448,6 +448,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	struct sfe_ppp_hdr *ppp;
 	struct sfe_pppoe_info info;
 	__be16 saved_proto = skb->protocol;
+	u16 saved_network_header = skb->network_header;
 	__be16 l3_proto;
 	u16 sid;
 	u8 server_mac[ETH_ALEN];
@@ -515,6 +516,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	 * fast path; remember the session so that decap rules can be validated.
 	 */
 	__skb_pull(skb, SFE_PPPOE_SES_HLEN);
+	skb_reset_network_header(skb);
 	skb->protocol = l3_proto;
 
 	memset(&info, 0, sizeof(info));
@@ -552,6 +554,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 
 	if (!ret) {
 		__skb_push(skb, SFE_PPPOE_SES_HLEN);
+		skb->network_header = saved_network_header;
 		skb->protocol = saved_proto;
 	}
 
