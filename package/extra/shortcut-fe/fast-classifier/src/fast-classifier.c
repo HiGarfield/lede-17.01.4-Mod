@@ -889,6 +889,7 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 	struct sfe_pppoe_session_info pppoe_info;
 	bool pppoe_rule = false;
 	bool pppoe_src = false;
+	bool in_is_ppp = false;
 	struct sk_buff *tmp_skb = NULL;
 	SFE_NF_CONN_ACCT(acct);
 
@@ -937,6 +938,7 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 		return NF_ACCEPT;
 	}
 
+	in_is_ppp = (in->flags & IFF_POINTOPOINT) && in->type == ARPHRD_PPP;
 	dev_put(in);
 
 	/*
@@ -1364,7 +1366,7 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 		if ((dest_dev_tmp->flags & IFF_POINTOPOINT) &&
 		    dest_dev_tmp->type == ARPHRD_PPP) {
 			ppp_dev = dest_dev_tmp;
-		} else if (skb->skb_iif) {
+		} else if (in_is_ppp && skb->skb_iif) {
 			/*
 			 * For inbound flows the ingress interface is the ppp
 			 * device that owns the wire session, which may differ
