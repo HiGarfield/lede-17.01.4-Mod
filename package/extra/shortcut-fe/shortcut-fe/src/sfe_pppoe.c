@@ -143,6 +143,7 @@ void sfe_pppoe_set_enabled(bool enable)
 	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
 		struct sfe_pppoe_session *s = &sfe_pppoe_sessions[i];
 		struct net_device *eth_dev;
+		struct net_device *ppp_dev;
 		u16 sid;
 
 		spin_lock_bh(&sfe_pppoe_lock);
@@ -152,6 +153,7 @@ void sfe_pppoe_set_enabled(bool enable)
 		}
 
 		eth_dev = s->eth_dev;
+		ppp_dev = s->ppp_dev;
 		sid = s->sid;
 		memset(s, 0, sizeof(*s));
 		spin_unlock_bh(&sfe_pppoe_lock);
@@ -159,6 +161,8 @@ void sfe_pppoe_set_enabled(bool enable)
 		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid);
 		sfe_pppoe_flush_ipv6(eth_dev, sid);
 		dev_put(eth_dev);
+		if (ppp_dev)
+			dev_put(ppp_dev);
 	}
 }
 EXPORT_SYMBOL_GPL(sfe_pppoe_set_enabled);
@@ -242,6 +246,7 @@ static void sfe_pppoe_session_flush_dev(struct net_device *dev)
 	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
 		struct sfe_pppoe_session *s = &sfe_pppoe_sessions[i];
 		struct net_device *eth_dev;
+		struct net_device *ppp_dev;
 		u16 sid;
 
 		spin_lock_bh(&sfe_pppoe_lock);
@@ -251,6 +256,7 @@ static void sfe_pppoe_session_flush_dev(struct net_device *dev)
 		}
 
 		eth_dev = s->eth_dev;
+		ppp_dev = s->ppp_dev;
 		sid = s->sid;
 		memset(s, 0, sizeof(*s));
 		spin_unlock_bh(&sfe_pppoe_lock);
@@ -258,6 +264,8 @@ static void sfe_pppoe_session_flush_dev(struct net_device *dev)
 		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid);
 		sfe_pppoe_flush_ipv6(eth_dev, sid);
 		dev_put(eth_dev);
+		if (ppp_dev)
+			dev_put(ppp_dev);
 	}
 }
 
