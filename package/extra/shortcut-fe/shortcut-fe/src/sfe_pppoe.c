@@ -353,13 +353,24 @@ static void sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 			break;
 	}
 	if (i == SFE_PPPOE_MAX_SESSIONS) {
-		/* Reclaim the least recently seen session instead of failing. */
-		i = 0;
-		for (j = 1; j < SFE_PPPOE_MAX_SESSIONS; j++) {
+		int oldest = 0;
+		int oldest_unbound = -1;
+
+		/*
+		 * Reclaim a session instead of failing.  Prefer unbound (stale)
+		 * sessions over bound active ones used by concurrent dials.
+		 */
+		for (j = 0; j < SFE_PPPOE_MAX_SESSIONS; j++) {
+			if (!sfe_pppoe_sessions[j].ppp_dev &&
+			    (oldest_unbound < 0 ||
+			     time_before(sfe_pppoe_sessions[j].last_seen,
+					 sfe_pppoe_sessions[oldest_unbound].last_seen)))
+				oldest_unbound = j;
 			if (time_before(sfe_pppoe_sessions[j].last_seen,
-					sfe_pppoe_sessions[i].last_seen))
-				i = j;
+					sfe_pppoe_sessions[oldest].last_seen))
+				oldest = j;
 		}
+		i = oldest_unbound >= 0 ? oldest_unbound : oldest;
 		old_eth_dev = sfe_pppoe_sessions[i].eth_dev;
 		old_ppp_dev = sfe_pppoe_sessions[i].ppp_dev;
 		old_sid = sfe_pppoe_sessions[i].sid;
