@@ -2144,7 +2144,7 @@ static ssize_t fast_classifier_set_pppoe(struct device *dev,
 {
 	unsigned int val;
 
-	if (kstrtouint(buf, 0, &val))
+	if (kstrtouint(buf, 10, &val) || val > 1)
 		return -EINVAL;
 
 	sfe_pppoe_set_enabled(val != 0);
