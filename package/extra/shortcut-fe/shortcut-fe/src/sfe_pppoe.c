@@ -466,7 +466,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	if (unlikely(skb->pkt_type != PACKET_HOST))
 		return 0;
 
-	if (unlikely(!pskb_may_pull(skb, SFE_PPPOE_SES_HLEN)))
+	if (unlikely(!pskb_may_pull(skb, sizeof(struct pppoe_hdr))))
 		return 0;
 
 	eth = eth_hdr(skb);
@@ -496,6 +496,9 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	 */
 	if (unlikely(ntohs(ph->length) < SFE_PPP_PROTOCOL_LEN ||
 		     skb->len < (sizeof(struct pppoe_hdr) + ntohs(ph->length))))
+		return 0;
+
+	if (unlikely(!pskb_may_pull(skb, SFE_PPPOE_SES_HLEN)))
 		return 0;
 
 	ppp = (struct sfe_ppp_hdr *)(skb->data + sizeof(struct pppoe_hdr));
