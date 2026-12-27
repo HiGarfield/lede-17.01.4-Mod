@@ -207,21 +207,29 @@ EXPORT_SYMBOL_GPL(sfe_pppoe_session_active);
  * sfe_pppoe_session_flush()
  *	Remove one session and flush all accelerated rules associated with it.
  */
-static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid, const u8 *server_mac)
+static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid, const u8 *source_mac)
 {
-	struct sfe_pppoe_session *s;
-	struct net_device *ppp_dev;
+	struct net_device *ppp_devs[SFE_PPPOE_MAX_SESSIONS];
+	int count = 0;
+	int i;
 
 	spin_lock_bh(&sfe_pppoe_lock);
-	s = sfe_pppoe_session_find(eth_dev, sid, server_mac);
-	if (!s) {
-		spin_unlock_bh(&sfe_pppoe_lock);
-		return;
-	}
+	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
+		struct sfe_pppoe_session *s = &sfe_pppoe_sessions[i];
 
-	ppp_dev = s->ppp_dev;
-	memset(s, 0, sizeof(*s));
+		if (!s->in_use || s->eth_dev != eth_dev || s->sid != sid)
+			continue;
+		if (source_mac &&
+		    memcmp(s->server_mac, source_mac, ETH_ALEN) &&
+		    memcmp(s->client_mac, source_mac, ETH_ALEN))
+			continue;
+		ppp_devs[count++] = s->ppp_dev;
+		memset(s, 0, sizeof(*s));
+	}
 	spin_unlock_bh(&sfe_pppoe_lock);
+
+	if (!count)
+		return;
 
 	/*
 	 * Statistics must be synced back to conntrack before the rules vanish,
@@ -230,9 +238,11 @@ static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid, const u
 	sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid);
 	sfe_pppoe_flush_ipv6(eth_dev, sid);
 
-	dev_put(eth_dev);
-	if (ppp_dev)
-		dev_put(ppp_dev);
+	for (i = 0; i < count; i++) {
+		dev_put(eth_dev);
+		if (ppp_devs[i])
+			dev_put(ppp_devs[i]);
+	}
 }
 
 /*
@@ -461,7 +471,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 
 	if (ph->code == SFE_PPPOE_CODE_PADT) {
 		/* PADT may be sent by either the server or the client. */
-		sfe_pppoe_session_flush(dev, sid, NULL);
+		sfe_pppoe_session_flush(dev, sid, eth->h_source);
 		return 0;
 	}
 	if (ph->code == SFE_PPPOE_CODE_PADS) {
