@@ -50,10 +50,14 @@ struct sfe_pppoe_session {
 	u8 client_mac[ETH_ALEN];
 	struct net_device *eth_dev;		/* Held while in_use */
 	struct net_device *ppp_dev;		/* Held while in_use, may be NULL */
-	__be32 local_ip4;			/* Learned IPv4 local address */
-	struct in6_addr local_ip6;		/* Learned IPv6 local address */
+	__be32 local_ip4;			/* Confirmed local IPv4 address */
+	struct in6_addr local_ip6;		/* Confirmed local IPv6 address */
 	bool local_ip4_valid;
 	bool local_ip6_valid;
+	__be32 last_ip4;			/* Last address looked up */
+	struct in6_addr last_ip6;
+	bool last_ip4_valid;
+	bool last_ip6_valid;
 	unsigned long last_seen;
 };
 
@@ -490,18 +494,18 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 	s = sfe_pppoe_session_find(eth_dev, sid, server_mac);
 	if (s && !s->ppp_dev) {
 		if (is_v4) {
-			if (!s->local_ip4_valid ||
-			    s->local_ip4 != *(const __be32 *)addr) {
-				s->local_ip4 = *(const __be32 *)addr;
-				s->local_ip4_valid = true;
+			if (!s->last_ip4_valid ||
+			    s->last_ip4 != *(const __be32 *)addr) {
+				s->last_ip4 = *(const __be32 *)addr;
+				s->last_ip4_valid = true;
 				need_lookup = true;
 			}
 		} else {
-			if (!s->local_ip6_valid ||
-			    !ipv6_addr_equal(&s->local_ip6,
+			if (!s->last_ip6_valid ||
+			    !ipv6_addr_equal(&s->last_ip6,
 					     (const struct in6_addr *)addr)) {
-				s->local_ip6 = *(const struct in6_addr *)addr;
-				s->local_ip6_valid = true;
+				s->last_ip6 = *(const struct in6_addr *)addr;
+				s->last_ip6_valid = true;
 				need_lookup = true;
 			}
 		}
@@ -518,6 +522,13 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 	spin_lock_bh(&sfe_pppoe_lock);
 	s = sfe_pppoe_session_find(eth_dev, sid, server_mac);
 	if (s && !s->ppp_dev) {
+		if (is_v4) {
+			s->local_ip4 = *(const __be32 *)addr;
+			s->local_ip4_valid = true;
+		} else {
+			s->local_ip6 = *(const struct in6_addr *)addr;
+			s->local_ip6_valid = true;
+		}
 		s->ppp_dev = ppp_dev;
 		ppp_dev = NULL;		/* Ownership transferred to the session */
 		DEBUG_INFO("PPPoE session %u bound to %s\n", sid, s->ppp_dev->name);
