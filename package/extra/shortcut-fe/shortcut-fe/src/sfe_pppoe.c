@@ -288,57 +288,6 @@ static void sfe_pppoe_session_flush_dev(struct net_device *dev)
 }
 
 /*
- * sfe_pppoe_session_retire()
- *	Drop any previous session for the same client on this device when a new
- *	PADS assigns a different session tuple, flushing its accelerated rules.
- */
-static void sfe_pppoe_session_retire(struct net_device *eth_dev,
-				     const u8 *client_mac, u16 sid,
-				     const u8 *server_mac)
-{
-	struct {
-		struct net_device *ppp_dev;
-		u16 old_sid;
-	} removed[SFE_PPPOE_MAX_SESSIONS];
-	int count = 0;
-	int i;
-
-	spin_lock_bh(&sfe_pppoe_lock);
-	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
-		struct sfe_pppoe_session *s = &sfe_pppoe_sessions[i];
-
-		if (!s->in_use || s->eth_dev != eth_dev ||
-		    memcmp(s->client_mac, client_mac, ETH_ALEN))
-			continue;
-		if (s->sid == sid &&
-		    !memcmp(s->server_mac, server_mac, ETH_ALEN))
-			continue;
-		/*
-		 * Keep sessions that are bound to an active PPP interface; a
-		 * concurrent PPPoE session on the same device must not flush
-		 * them.
-		 */
-		if (s->ppp_dev &&
-		    (s->ppp_dev->flags & IFF_UP) &&
-		    s->ppp_dev->reg_state == NETREG_REGISTERED)
-			continue;
-		removed[count].ppp_dev = s->ppp_dev;
-		removed[count].old_sid = s->sid;
-		count++;
-		memset(s, 0, sizeof(*s));
-	}
-	spin_unlock_bh(&sfe_pppoe_lock);
-
-	for (i = 0; i < count; i++) {
-		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, removed[i].old_sid);
-		sfe_pppoe_flush_ipv6(eth_dev, removed[i].old_sid);
-		dev_put(eth_dev);
-		if (removed[i].ppp_dev)
-			dev_put(removed[i].ppp_dev);
-	}
-}
-
-/*
  * sfe_pppoe_session_flush_unbound()
  *	Drop sessions that are not bound to a ppp device.  Called when a PPP
  *	interface disappears (for example after authentication failure or LCP
@@ -636,7 +585,6 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 		return 0;
 	}
 	if (ph->code == SFE_PPPOE_CODE_PADS) {
-		sfe_pppoe_session_retire(dev, eth->h_dest, sid, eth->h_source);
 		sfe_pppoe_session_learn(dev, sid, eth->h_source, eth->h_dest);
 		return 0;
 	}
