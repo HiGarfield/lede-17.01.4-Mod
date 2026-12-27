@@ -27,9 +27,3 @@ msgstr "多少数据包后开始加速"
 
 msgid "Start acceleration after how many packets, defaultly 128, at least 4"
 msgstr "多少数据包后开始加速，默认为128，可设置的最小值为4"
-
-msgid "PPPoE acceleration"
-msgstr "PPPoE 加速"
-
-msgid "Enable PPPoE offload"
-msgstr "启用 PPPoE 转发加速"
