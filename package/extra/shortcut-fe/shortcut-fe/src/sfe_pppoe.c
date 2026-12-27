@@ -633,9 +633,14 @@ bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev, const void *local_addr,
 				break;
 			}
 		}
-		if (s && !s->ppp_dev) {
-			s->ppp_dev = ppp_dev;
-			dev_hold(ppp_dev);
+		if (s) {
+			if (!s->ppp_dev) {
+				s->ppp_dev = ppp_dev;
+				dev_hold(ppp_dev);
+			} else if (s->ppp_dev != ppp_dev) {
+				/* Session belongs to a different ppp device. */
+				s = NULL;
+			}
 		}
 	}
 
