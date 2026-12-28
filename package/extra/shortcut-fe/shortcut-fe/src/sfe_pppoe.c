@@ -720,6 +720,18 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	/* pskb_may_pull() may have reallocated the skb head. */
 	eth = eth_hdr(skb);
 
+	/*
+	 * Learn and refresh the session for every PPPoE session frame,
+	 * including control protocols that take the slow path below.
+	 */
+	memcpy(server_mac, eth->h_source, ETH_ALEN);
+	memcpy(client_mac, eth->h_dest, ETH_ALEN);
+	if (unlikely(!sfe_pppoe_session_learn(dev, sid, server_mac, client_mac,
+					      &needs_bind))) {
+		DEBUG_TRACE("PPPoE session %u on %s is not tracked\n", sid, dev->name);
+		return 0;
+	}
+
 	ppp = (struct sfe_ppp_hdr *)(skb->data + sizeof(struct pppoe_hdr));
 	switch (ntohs(ppp->protocol)) {
 	case PPP_IP:
@@ -732,14 +744,6 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 		/* LCP, IPCP, MPLS, etc. always take the slow path. */
 		DEBUG_TRACE("unsupported PPP protocol %#x in PPPoE frame\n",
 			    ntohs(ppp->protocol));
-		return 0;
-	}
-
-	memcpy(server_mac, eth->h_source, ETH_ALEN);
-	memcpy(client_mac, eth->h_dest, ETH_ALEN);
-	if (unlikely(!sfe_pppoe_session_learn(dev, sid, server_mac, client_mac,
-					      &needs_bind))) {
-		DEBUG_TRACE("PPPoE session %u on %s is not tracked\n", sid, dev->name);
 		return 0;
 	}
 
