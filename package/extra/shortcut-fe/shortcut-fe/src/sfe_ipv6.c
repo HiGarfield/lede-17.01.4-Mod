@@ -2960,6 +2960,22 @@ int sfe_ipv6_create_rule(struct sfe_connection_create *sic)
 	si->connection_create_requests++;
 
 	/*
+	 * A PPPoE session can be torn down between the manager lookup and
+	 * rule insertion.  Reject the rule while holding the connection lock
+	 * so session teardown either sees the new rule or it is never added.
+	 */
+	if (sic->flags & (SFE_CREATE_FLAG_PPPOE_ENCAP |
+			  SFE_CREATE_FLAG_PPPOE_DECAP)) {
+		struct net_device *eth_dev = pppoe_src ? src_dev : dest_dev;
+
+		if (!sfe_pppoe_session_active(eth_dev, sic->pppoe_session_id,
+					      sic->pppoe_server_mac)) {
+			spin_unlock_bh(&si->lock);
+			return -EINVAL;
+		}
+	}
+
+	/*
 	 * Check to see if there is already a flow that matches the rule we're
 	 * trying to create.  If there is then we can't create a new one.
 	 */
