@@ -1712,7 +1712,7 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		}
 
 		if (unlikely(!(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_WRITE_FAST_ETH_HDR))) {
-			dev_hard_header(skb, xmit_dev, eth_proto,
+			dev_hard_header(skb, xmit_dev, ntohs(eth_proto),
 					cm->xmit_dest_mac, cm->xmit_src_mac, len);
 		} else {
 			/*
@@ -2408,7 +2408,7 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		}
 
 		if (unlikely(!(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_WRITE_FAST_ETH_HDR))) {
-			dev_hard_header(skb, xmit_dev, eth_proto,
+			dev_hard_header(skb, xmit_dev, ntohs(eth_proto),
 					cm->xmit_dest_mac, cm->xmit_src_mac, len);
 		} else {
 			/*
