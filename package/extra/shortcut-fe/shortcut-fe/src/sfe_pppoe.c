@@ -65,6 +65,17 @@ static DEFINE_SPINLOCK(sfe_pppoe_lock);
 static bool sfe_pppoe_enabled = true;
 
 /*
+ * Snapshot of a removed session used to tear down rules and release device
+ * references after dropping the session lock.
+ */
+struct sfe_pppoe_removed_session {
+	struct net_device *eth_dev;
+	struct net_device *ppp_dev;
+	u16 sid;
+	u8 server_mac[ETH_ALEN];
+};
+
+/*
  * shortcut-fe-ipv6.ko depends on shortcut-fe.ko, so IPv6 operations are
  * invoked through callbacks registered by sfe_ipv6_init() to avoid a circular
  * module dependency.
@@ -267,33 +278,35 @@ static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid, const u
  */
 static void sfe_pppoe_session_flush_dev(struct net_device *dev)
 {
+	struct sfe_pppoe_removed_session removed[SFE_PPPOE_MAX_SESSIONS];
+	int count = 0;
 	int i;
 
+	spin_lock_bh(&sfe_pppoe_lock);
 	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
 		struct sfe_pppoe_session *s = &sfe_pppoe_sessions[i];
-		struct net_device *eth_dev;
-		struct net_device *ppp_dev;
-		u16 sid;
-		u8 server_mac[ETH_ALEN];
+		struct sfe_pppoe_removed_session *r;
 
-		spin_lock_bh(&sfe_pppoe_lock);
-		if (!s->in_use || (s->eth_dev != dev && s->ppp_dev != dev)) {
-			spin_unlock_bh(&sfe_pppoe_lock);
+		if (!s->in_use || (s->eth_dev != dev && s->ppp_dev != dev))
 			continue;
-		}
 
-		eth_dev = s->eth_dev;
-		ppp_dev = s->ppp_dev;
-		sid = s->sid;
-		memcpy(server_mac, s->server_mac, ETH_ALEN);
+		r = &removed[count++];
+		r->eth_dev = s->eth_dev;
+		r->ppp_dev = s->ppp_dev;
+		r->sid = s->sid;
+		memcpy(r->server_mac, s->server_mac, ETH_ALEN);
 		memset(s, 0, sizeof(*s));
-		spin_unlock_bh(&sfe_pppoe_lock);
+	}
+	spin_unlock_bh(&sfe_pppoe_lock);
 
-		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid, server_mac);
-		sfe_pppoe_flush_ipv6(eth_dev, sid, server_mac);
-		dev_put(eth_dev);
-		if (ppp_dev)
-			dev_put(ppp_dev);
+	for (i = 0; i < count; i++) {
+		sfe_ipv4_destroy_all_rules_for_pppoe(removed[i].eth_dev, removed[i].sid,
+						     removed[i].server_mac);
+		sfe_pppoe_flush_ipv6(removed[i].eth_dev, removed[i].sid,
+				     removed[i].server_mac);
+		dev_put(removed[i].eth_dev);
+		if (removed[i].ppp_dev)
+			dev_put(removed[i].ppp_dev);
 	}
 }
 
