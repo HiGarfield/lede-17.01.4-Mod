@@ -1734,6 +1734,51 @@ static struct nf_hook_ops fast_classifier_ops_post_routing[] __read_mostly = {
 };
 
 /*
+ * fast_classifier_rule_flushed()
+ *	Clear the cached offload state when the SFE rule is flushed.
+ */
+static void fast_classifier_rule_flushed(struct sfe_connection_sync *sis)
+{
+	struct fast_classifier_tuple fc_msg;
+	struct sfe_connection *conn;
+	bool notify = false;
+
+	if (sis->reason == SFE_SYNC_REASON_STATS)
+		return;
+
+	spin_lock_bh(&sfe_connections_lock);
+	conn = fast_classifier_find_conn(&sis->src_ip, &sis->dest_ip,
+					 sis->src_port, sis->dest_port,
+					 (unsigned char)sis->protocol,
+					 !sis->is_v6);
+	if (conn && conn->offloaded) {
+		conn->offloaded = 0;
+		notify = true;
+
+		memset(&fc_msg, 0, sizeof(fc_msg));
+		if (conn->is_v4) {
+			fc_msg.ethertype = AF_INET;
+			fc_msg.src_saddr.in = *((struct in_addr *)&conn->sic->src_ip);
+			fc_msg.dst_saddr.in = *((struct in_addr *)&conn->sic->dest_ip_xlate);
+		} else {
+			fc_msg.ethertype = AF_INET6;
+			fc_msg.src_saddr.in6 = *((struct in6_addr *)&conn->sic->src_ip);
+			fc_msg.dst_saddr.in6 = *((struct in6_addr *)&conn->sic->dest_ip_xlate);
+		}
+
+		fc_msg.proto = conn->sic->protocol;
+		fc_msg.sport = conn->sic->src_port;
+		fc_msg.dport = conn->sic->dest_port_xlate;
+		memcpy(fc_msg.smac, conn->smac, ETH_ALEN);
+		memcpy(fc_msg.dmac, conn->dmac, ETH_ALEN);
+	}
+	spin_unlock_bh(&sfe_connections_lock);
+
+	if (notify)
+		fast_classifier_send_genl_msg(FAST_CLASSIFIER_C_DONE, &fc_msg);
+}
+
+/*
  * fast_classifier_sync_rule()
  *	Synchronize a connection's state.
  */
@@ -1743,6 +1788,8 @@ static void fast_classifier_sync_rule(struct sfe_connection_sync *sis)
 	struct nf_conntrack_tuple tuple;
 	struct nf_conn *ct;
 	SFE_NF_CONN_ACCT(acct);
+
+	fast_classifier_rule_flushed(sis);
 
 	/*
 	 * Create a tuple so as to be able to look up a connection
