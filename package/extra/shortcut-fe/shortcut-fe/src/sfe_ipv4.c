@@ -2694,6 +2694,22 @@ int sfe_ipv4_recv(struct net_device *dev, struct sk_buff *skb, struct sfe_pppoe_
 	}
 
 	/*
+	 * A PPPoE payload may be shorter than the Ethernet frame because of
+	 * padding.  Linux trims to the PPPoE length before IP processing, so do
+	 * not forward an IP datagram that claims bytes outside that payload.
+	 */
+	if (unlikely(pppoe && tot_len > pppoe->l3_len)) {
+		spin_lock_bh(&si->lock);
+		si->exception_events[SFE_IPV4_EXCEPTION_EVENT_DATAGRAM_INCOMPLETE]++;
+		si->packets_not_forwarded++;
+		spin_unlock_bh(&si->lock);
+
+		DEBUG_TRACE("tot_len: %u, exceeds PPPoE payload: %u\n",
+			    tot_len, pppoe->l3_len);
+		return 0;
+	}
+
+	/*
 	 * Ignore any trailing padding beyond the IP datagram length.
 	 */
 	len = tot_len;

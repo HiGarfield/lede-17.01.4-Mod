@@ -53,6 +53,7 @@ struct sfe_ppp_hdr {
  */
 struct sfe_pppoe_info {
 	u16 sid;				/* Host order */
+	u16 l3_len;				/* Max L3 payload from PPPoE length */
 	u8 server_mac[ETH_ALEN];		/* AC/BNG MAC */
 	u8 client_mac[ETH_ALEN];		/* CPE MAC */
 	struct net_device *eth_dev;		/* Underlying Ethernet device */

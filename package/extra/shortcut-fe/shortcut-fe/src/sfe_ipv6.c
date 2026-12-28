@@ -2779,6 +2779,24 @@ int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb, struct sfe_pppoe_
 	}
 
 	/*
+	 * A PPPoE payload may be shorter than the Ethernet frame because of
+	 * padding.  Linux trims to the PPPoE length before IP processing, so do
+	 * not forward an IPv6 packet that claims bytes outside that payload.
+	 */
+	if (unlikely(pppoe &&
+		     ((unsigned int)sizeof(struct sfe_ipv6_ip_hdr) + payload_len) > pppoe->l3_len)) {
+		spin_lock_bh(&si->lock);
+		si->exception_events[SFE_IPV6_EXCEPTION_EVENT_DATAGRAM_INCOMPLETE]++;
+		si->packets_not_forwarded++;
+		spin_unlock_bh(&si->lock);
+
+		DEBUG_TRACE("IPv6 length: %u, exceeds PPPoE payload: %u\n",
+			    (unsigned int)sizeof(struct sfe_ipv6_ip_hdr) + payload_len,
+			    pppoe->l3_len);
+		return 0;
+	}
+
+	/*
 	 * Ignore any trailing padding beyond the IPv6 payload length.
 	 */
 	len = ihl + payload_len;

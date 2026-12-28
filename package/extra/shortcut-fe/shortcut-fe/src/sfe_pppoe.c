@@ -632,6 +632,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	u16 saved_network_header = skb->network_header;
 	__be16 l3_proto;
 	u16 sid;
+	u16 pppoe_len;
 	u8 server_mac[ETH_ALEN];
 	u8 client_mac[ETH_ALEN];
 	bool needs_bind = false;
@@ -695,10 +696,11 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	 * The PPPoE length field covers the 2-byte PPP protocol plus the
 	 * encapsulated payload.  Reject truncated frames and let Linux drop them.
 	 */
-	if (unlikely(ntohs(ph->length) < SFE_PPP_PROTOCOL_LEN ||
-		     skb->len < (sizeof(struct pppoe_hdr) + ntohs(ph->length)))) {
+	pppoe_len = ntohs(ph->length);
+	if (unlikely(pppoe_len < SFE_PPP_PROTOCOL_LEN ||
+		     skb->len < (sizeof(struct pppoe_hdr) + pppoe_len))) {
 		DEBUG_TRACE("truncated PPPoE frame: skb len %u, PPPoE length %u\n",
-			    skb->len, ntohs(ph->length));
+			    skb->len, pppoe_len);
 		return 0;
 	}
 
@@ -741,6 +743,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 
 	memset(&info, 0, sizeof(info));
 	info.sid = sid;
+	info.l3_len = pppoe_len - SFE_PPP_PROTOCOL_LEN;
 	memcpy(info.server_mac, server_mac, ETH_ALEN);
 	memcpy(info.client_mac, client_mac, ETH_ALEN);
 	info.eth_dev = dev;
