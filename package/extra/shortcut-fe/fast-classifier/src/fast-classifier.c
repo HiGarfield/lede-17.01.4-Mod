@@ -1210,6 +1210,26 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 
 	conn = fast_classifier_find_conn(&sic.src_ip, &sic.dest_ip, sic.src_port, sic.dest_port, sic.protocol, is_v4);
 	if (conn) {
+		/*
+		 * Drop cached PPPoE connections whose session is gone so the
+		 * flow can be learned again with the current dial.  This also
+		 * covers connections that have not reached the offload
+		 * threshold yet.
+		 */
+		if ((conn->sic->flags & SFE_CREATE_FLAG_PPPOE_ENCAP) &&
+		    !sfe_pppoe_session_active((conn->sic->flags & SFE_CREATE_FLAG_PPPOE_SRC) ?
+					      conn->sic->src_dev : conn->sic->dest_dev,
+					      conn->sic->pppoe_session_id,
+					      conn->sic->pppoe_server_mac)) {
+			struct sfe_connection *stale = conn;
+
+			hash_del(&stale->hl);
+			sfe_connections_size--;
+			spin_unlock_bh(&sfe_connections_lock);
+			fast_classifier_destroy_connection(stale);
+			goto create_new_connection;
+		}
+
 		conn->hits++;
 
 		if (!conn->offloaded) {
@@ -1220,20 +1240,6 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 
 				memset(&fc_msg, 0, sizeof(fc_msg));
 				DEBUG_TRACE("OFFLOADING CONNECTION, TOO MANY HITS\n");
-
-				/*
-				 * A cached PPPoE rule must not be offloaded if its
-				 * session has died before reaching the hit threshold.
-				 */
-				if ((p_sic->flags & SFE_CREATE_FLAG_PPPOE_ENCAP) &&
-				    !sfe_pppoe_session_active((p_sic->flags & SFE_CREATE_FLAG_PPPOE_SRC) ?
-							      p_sic->src_dev : p_sic->dest_dev,
-							      p_sic->pppoe_session_id,
-							      p_sic->pppoe_server_mac)) {
-					spin_unlock_bh(&sfe_connections_lock);
-					DEBUG_TRACE("PPPoE session gone, skipping offload\n");
-					return NF_ACCEPT;
-				}
 
 				if (fast_classifier_update_protocol(conn->sic, ct) == 0) {
 					spin_unlock_bh(&sfe_connections_lock);
@@ -1273,24 +1279,6 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 		}
 
 		if (conn->offloaded) {
-			/*
-			 * Drop cached PPPoE connections whose session is gone so
-			 * the flow can be learned again with the current dial.
-			 */
-			if ((conn->sic->flags & SFE_CREATE_FLAG_PPPOE_ENCAP) &&
-			    !sfe_pppoe_session_active((conn->sic->flags & SFE_CREATE_FLAG_PPPOE_SRC) ?
-						      conn->sic->src_dev : conn->sic->dest_dev,
-						      conn->sic->pppoe_session_id,
-						      conn->sic->pppoe_server_mac)) {
-				struct sfe_connection *stale = conn;
-
-				hash_del(&stale->hl);
-				sfe_connections_size--;
-				spin_unlock_bh(&sfe_connections_lock);
-				fast_classifier_destroy_connection(stale);
-				goto create_new_connection;
-			}
-
 			if (fast_classifier_update_protocol(conn->sic, ct)) {
 				is_v4 ? sfe_ipv4_update_rule(conn->sic) : sfe_ipv6_update_rule(conn->sic);
 			}
