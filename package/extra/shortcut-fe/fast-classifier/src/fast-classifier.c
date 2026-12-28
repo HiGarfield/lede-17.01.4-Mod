@@ -276,9 +276,10 @@ int fast_classifier_recv(struct sk_buff *skb)
 #endif
 
 	/*
-	 * PPPoE session frames are decapsulated and accelerated by SFE.
+	 * PPPoE discovery and session frames are handled by SFE.
 	 */
-	if (likely(htons(ETH_P_PPP_SES) == skb->protocol)) {
+	if (htons(ETH_P_PPP_SES) == skb->protocol ||
+	    htons(ETH_P_PPP_DISC) == skb->protocol) {
 		ret = sfe_pppoe_recv(skb);
 		goto rx_exit;
 	}
