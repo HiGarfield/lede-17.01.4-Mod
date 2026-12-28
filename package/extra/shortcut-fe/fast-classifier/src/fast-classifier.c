@@ -251,13 +251,6 @@ int fast_classifier_recv(struct sk_buff *skb)
 	dev = skb->dev;
 
 	/*
-	 * PPPoE session frames are decapsulated and accelerated by SFE.
-	 */
-	if (likely(htons(ETH_P_PPP_SES) == skb->protocol)) {
-		return sfe_pppoe_recv(skb);
-	}
-
-	/*
 	 * Process packet like it arrived on the bridge device
 	 */
 	if (READ_ONCE(skip_to_bridge_ingress) &&
@@ -281,6 +274,14 @@ int fast_classifier_recv(struct sk_buff *skb)
 		goto rx_exit;
 	}
 #endif
+
+	/*
+	 * PPPoE session frames are decapsulated and accelerated by SFE.
+	 */
+	if (likely(htons(ETH_P_PPP_SES) == skb->protocol)) {
+		ret = sfe_pppoe_recv(skb);
+		goto rx_exit;
+	}
 
 	/*
 	 * We're only interested in IPv4 and IPv6 packets.
