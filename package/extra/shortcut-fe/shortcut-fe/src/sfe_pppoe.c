@@ -21,6 +21,8 @@
 #include <linux/if_arp.h>
 #include <linux/if_pppox.h>
 #include <linux/inetdevice.h>
+#include <linux/ip.h>
+#include <linux/ipv6.h>
 #include <linux/netdevice.h>
 #include <linux/rtnetlink.h>
 #include <linux/skbuff.h>
@@ -766,24 +768,28 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	info.l3_protocol = l3_proto;
 
 	if (l3_proto == htons(ETH_P_IP)) {
-		struct iphdr *iph;
+		if (needs_bind &&
+		    likely(pskb_may_pull(skb, sizeof(struct iphdr))) &&
+		    likely((skb->data[0] >> 4) == 4)) {
+			__be32 addr4;
 
-		if (needs_bind && likely(pskb_may_pull(skb, sizeof(*iph)))) {
-			iph = (struct iphdr *)skb->data;
-			if (likely(iph->version == 4))
-				sfe_pppoe_session_learn_addr(dev, sid, server_mac,
-							     true, &iph->daddr);
+			memcpy(&addr4, skb->data + offsetof(struct iphdr, daddr),
+			       sizeof(addr4));
+			sfe_pppoe_session_learn_addr(dev, sid, server_mac,
+						     true, &addr4);
 		}
 		ret = sfe_ipv4_recv(dev, skb, &info);
 	} else {
 #ifdef SFE_SUPPORT_IPV6
-		struct ipv6hdr *ip6h;
+		if (needs_bind &&
+		    likely(pskb_may_pull(skb, sizeof(struct ipv6hdr))) &&
+		    likely((skb->data[0] >> 4) == 6)) {
+			struct in6_addr addr6;
 
-		if (needs_bind && likely(pskb_may_pull(skb, sizeof(*ip6h)))) {
-			ip6h = (struct ipv6hdr *)skb->data;
-			if (likely(ip6h->version == 6))
-				sfe_pppoe_session_learn_addr(dev, sid, server_mac,
-							     false, &ip6h->daddr);
+			memcpy(&addr6, skb->data + offsetof(struct ipv6hdr, daddr),
+			       sizeof(addr6));
+			sfe_pppoe_session_learn_addr(dev, sid, server_mac,
+						     false, &addr6);
 		}
 		ret = sfe_pppoe_recv_ipv6(dev, skb, &info);
 #else
