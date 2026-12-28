@@ -3561,10 +3561,12 @@ static bool sfe_ipv4_debug_dev_read_connections_connection(struct sfe_ipv4 *si, 
 	src_flow_cookie = original_cm->flow_cookie;
 	dst_flow_cookie = reply_cm->flow_cookie;
 #endif
-	if (original_cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) {
+	if (original_cm->flags & (SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
+				  SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_DECAP)) {
 		pppoe_sid = original_cm->pppoe_session_id;
 		memcpy(pppoe_mac, original_cm->pppoe_remote_mac, ETH_ALEN);
-	} else if (reply_cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_DECAP) {
+	} else if (reply_cm->flags & (SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
+				      SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_DECAP)) {
 		pppoe_sid = reply_cm->pppoe_session_id;
 		memcpy(pppoe_mac, reply_cm->pppoe_remote_mac, ETH_ALEN);
 	}
