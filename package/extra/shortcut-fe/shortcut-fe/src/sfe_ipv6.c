@@ -1732,8 +1732,10 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 			skb->protocol = htons(ETH_P_PPP_SES);
 
 		if (unlikely(cm->flags & (SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
-					  SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP)))
+					  SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP))) {
 			skb_reset_mac_header(skb);
+			skb_reset_mac_len(skb);
+		}
 	}
 
 	/*
@@ -2426,8 +2428,10 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 			skb->protocol = htons(ETH_P_PPP_SES);
 
 		if (unlikely(cm->flags & (SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
-					  SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP)))
+					  SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP))) {
 			skb_reset_mac_header(skb);
+			skb_reset_mac_len(skb);
+		}
 	}
 
 	/*
