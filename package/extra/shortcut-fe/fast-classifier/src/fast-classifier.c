@@ -2542,12 +2542,6 @@ static void __exit fast_classifier_exit(void)
 	printk(KERN_ALERT "fast-classifier: shutting down\n");
 
 	/*
-	 * Unregister our sync callback.
-	 */
-	sfe_ipv4_register_sync_rule_callback(NULL);
-	sfe_ipv6_register_sync_rule_callback(NULL);
-
-	/*
 	 * Unregister our receive callback.
 	 */
 	rcu_assign_pointer(athrs_fast_nat_recv, NULL);
@@ -2584,6 +2578,13 @@ static void __exit fast_classifier_exit(void)
 	fast_classifier_free_connections();
 	sfe_ipv4_destroy_all_rules_for_dev(NULL);
 	sfe_ipv6_destroy_all_rules_for_dev(NULL);
+
+	/*
+	 * Unregister the sync callback only after the final rule teardown so
+	 * the last connection state is synchronized back to conntrack.
+	 */
+	sfe_ipv4_register_sync_rule_callback(NULL);
+	sfe_ipv6_register_sync_rule_callback(NULL);
 
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0))
 	result = genl_unregister_ops(&fast_classifier_gnl_family, fast_classifier_gnl_ops);

@@ -1373,12 +1373,6 @@ static void __exit sfe_cm_exit(void)
 	DEBUG_INFO("SFE CM exit\n");
 
 	/*
-	 * Unregister our sync callback.
-	 */
-	sfe_ipv4_register_sync_rule_callback(NULL);
-	sfe_ipv6_register_sync_rule_callback(NULL);
-
-	/*
 	 * Unregister our receive callback.
 	 */
 	rcu_assign_pointer(athrs_fast_nat_recv, NULL);
@@ -1413,6 +1407,13 @@ static void __exit sfe_cm_exit(void)
 	 */
 	sfe_ipv4_destroy_all_rules_for_dev(NULL);
 	sfe_ipv6_destroy_all_rules_for_dev(NULL);
+
+	/*
+	 * Unregister the sync callback only after the final rule teardown so
+	 * the last connection state is synchronized back to conntrack.
+	 */
+	sfe_ipv4_register_sync_rule_callback(NULL);
+	sfe_ipv6_register_sync_rule_callback(NULL);
 
 	sysfs_remove_file(sc->sys_sfe_cm, &sfe_cm_pppoe_attr.attr);
 	sysfs_remove_file(sc->sys_sfe_cm, &sfe_cm_exceptions_attr.attr);
