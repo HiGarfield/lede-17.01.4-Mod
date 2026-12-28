@@ -2001,7 +2001,8 @@ static int fast_classifier_device_event(struct notifier_block *this, unsigned lo
 	struct net_device *dev = SFE_DEV_EVENT_PTR(ptr);
 
 	if (dev && (event == NETDEV_DOWN || event == NETDEV_UNREGISTER ||
-		    event == NETDEV_CHANGEMTU || event == NETDEV_CHANGEADDR)) {
+		    event == NETDEV_CHANGEMTU || event == NETDEV_CHANGEADDR ||
+		    event == NETDEV_CHANGEUPPER)) {
 		fast_classifier_destroy_connections_for_dev(dev, 0);
 		sfe_ipv4_destroy_all_rules_for_dev(dev);
 		sfe_ipv6_destroy_all_rules_for_dev(dev);
