@@ -16,6 +16,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/if_arp.h>
 #include <linux/if_pppox.h>
 #include <linux/inetdevice.h>
@@ -62,6 +63,7 @@ struct sfe_pppoe_session {
 
 static struct sfe_pppoe_session sfe_pppoe_sessions[SFE_PPPOE_MAX_SESSIONS];
 static DEFINE_SPINLOCK(sfe_pppoe_lock);
+static DEFINE_MUTEX(sfe_pppoe_enable_lock);
 static bool sfe_pppoe_enabled = true;
 
 /*
@@ -150,38 +152,49 @@ EXPORT_SYMBOL_GPL(sfe_pppoe_is_enabled);
  */
 void sfe_pppoe_set_enabled(bool enable)
 {
+	struct sfe_pppoe_removed_session removed[SFE_PPPOE_MAX_SESSIONS];
+	int count = 0;
 	int i;
 
-	WRITE_ONCE(sfe_pppoe_enabled, enable);
-	if (enable)
-		return;
+	mutex_lock(&sfe_pppoe_enable_lock);
 
+	if (enable) {
+		spin_lock_bh(&sfe_pppoe_lock);
+		WRITE_ONCE(sfe_pppoe_enabled, true);
+		spin_unlock_bh(&sfe_pppoe_lock);
+		mutex_unlock(&sfe_pppoe_enable_lock);
+		return;
+	}
+
+	spin_lock_bh(&sfe_pppoe_lock);
+	WRITE_ONCE(sfe_pppoe_enabled, false);
 	for (i = 0; i < SFE_PPPOE_MAX_SESSIONS; i++) {
 		struct sfe_pppoe_session *s = &sfe_pppoe_sessions[i];
-		struct net_device *eth_dev;
-		struct net_device *ppp_dev;
-		u16 sid;
-		u8 server_mac[ETH_ALEN];
+		struct sfe_pppoe_removed_session *r;
 
-		spin_lock_bh(&sfe_pppoe_lock);
-		if (!s->in_use) {
-			spin_unlock_bh(&sfe_pppoe_lock);
+		if (!s->in_use)
 			continue;
-		}
 
-		eth_dev = s->eth_dev;
-		ppp_dev = s->ppp_dev;
-		sid = s->sid;
-		memcpy(server_mac, s->server_mac, ETH_ALEN);
+		r = &removed[count++];
+		r->eth_dev = s->eth_dev;
+		r->ppp_dev = s->ppp_dev;
+		r->sid = s->sid;
+		memcpy(r->server_mac, s->server_mac, ETH_ALEN);
 		memset(s, 0, sizeof(*s));
-		spin_unlock_bh(&sfe_pppoe_lock);
-
-		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid, server_mac);
-		sfe_pppoe_flush_ipv6(eth_dev, sid, server_mac);
-		dev_put(eth_dev);
-		if (ppp_dev)
-			dev_put(ppp_dev);
 	}
+	spin_unlock_bh(&sfe_pppoe_lock);
+
+	for (i = 0; i < count; i++) {
+		sfe_ipv4_destroy_all_rules_for_pppoe(removed[i].eth_dev, removed[i].sid,
+						     removed[i].server_mac);
+		sfe_pppoe_flush_ipv6(removed[i].eth_dev, removed[i].sid,
+				     removed[i].server_mac);
+		dev_put(removed[i].eth_dev);
+		if (removed[i].ppp_dev)
+			dev_put(removed[i].ppp_dev);
+	}
+
+	mutex_unlock(&sfe_pppoe_enable_lock);
 }
 EXPORT_SYMBOL_GPL(sfe_pppoe_set_enabled);
 
