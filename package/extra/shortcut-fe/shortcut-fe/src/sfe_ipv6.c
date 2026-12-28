@@ -393,6 +393,7 @@ enum sfe_ipv6_exception_events {
 	SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM,
 	SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE,
 	SFE_IPV6_EXCEPTION_EVENT_PPPOE_GSO,
+	SFE_IPV6_EXCEPTION_EVENT_PPPOE_PAYLOAD_TOO_BIG,
 	SFE_IPV6_EXCEPTION_EVENT_LAST
 };
 
@@ -439,7 +440,8 @@ static char *sfe_ipv6_exception_events_string[SFE_IPV6_EXCEPTION_EVENT_LAST] = {
 	"PPPOE_HEADER_MISSING",
 	"PPPOE_NO_HEADROOM",
 	"PPPOE_SESSION_GONE",
-	"PPPOE_GSO"
+	"PPPOE_GSO",
+	"PPPOE_PAYLOAD_TOO_BIG"
 };
 
 /*
@@ -582,8 +584,10 @@ static inline bool sfe_ipv6_pppoe_decap_ok(struct sfe_ipv6_connection_match *cm,
  *	Returns 0 on success or an exception event identifier on failure.
  */
 static inline int sfe_ipv6_pppoe_encap_check(struct sfe_ipv6_connection_match *cm,
-					     struct sk_buff *skb)
+					     struct sk_buff *skb, unsigned int l3_len)
 {
+	unsigned int hdr_len;
+
 	if (!(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP))
 		return 0;
 
@@ -591,8 +595,13 @@ static inline int sfe_ipv6_pppoe_encap_check(struct sfe_ipv6_connection_match *c
 				      cm->pppoe_remote_mac))
 		return SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE;
 
-	if (unlikely(skb_headroom(skb) <
-		     (cm->xmit_dev->hard_header_len + SFE_PPPOE_SES_HLEN)))
+	if (unlikely(l3_len > (0xffff - SFE_PPP_PROTOCOL_LEN)))
+		return SFE_IPV6_EXCEPTION_EVENT_PPPOE_PAYLOAD_TOO_BIG;
+
+	hdr_len = cm->xmit_dev->hard_header_len;
+	if (hdr_len < ETH_HLEN)
+		hdr_len = ETH_HLEN;
+	if (unlikely(skb_headroom(skb) < (hdr_len + SFE_PPPOE_SES_HLEN)))
 		return SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM;
 
 	return 0;
@@ -1512,7 +1521,7 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		return 0;
 	}
 
-	pppoe_encap_event = sfe_ipv6_pppoe_encap_check(cm, skb);
+	pppoe_encap_event = sfe_ipv6_pppoe_encap_check(cm, skb, len);
 	if (unlikely(pppoe_encap_event)) {
 		struct sfe_ipv6_connection *c = cm->connection;
 		sfe_ipv6_remove_connection(si, c);
@@ -1525,9 +1534,11 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 
 			if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM)
 				DEBUG_TRACE("insufficient headroom for PPPoE encap on UDP flow\n");
-			else
+			else if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE)
 				DEBUG_TRACE("PPPoE session gone for encap on UDP flow: sid %u\n",
 					    rule_sid);
+			else
+				DEBUG_TRACE("PPPoE payload too big for encap on UDP flow\n");
 		}
 		sfe_ipv6_flush_connection(si, c, SFE_SYNC_REASON_FLUSH);
 		return 0;
@@ -2018,7 +2029,7 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 		return 0;
 	}
 
-	pppoe_encap_event = sfe_ipv6_pppoe_encap_check(cm, skb);
+	pppoe_encap_event = sfe_ipv6_pppoe_encap_check(cm, skb, len);
 	if (unlikely(pppoe_encap_event)) {
 		struct sfe_ipv6_connection *c = cm->connection;
 		sfe_ipv6_remove_connection(si, c);
@@ -2031,9 +2042,11 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 
 			if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM)
 				DEBUG_TRACE("insufficient headroom for PPPoE encap on TCP flow\n");
-			else
+			else if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE)
 				DEBUG_TRACE("PPPoE session gone for encap on TCP flow: sid %u\n",
 					    rule_sid);
+			else
+				DEBUG_TRACE("PPPoE payload too big for encap on TCP flow\n");
 		}
 		sfe_ipv6_flush_connection(si, c, SFE_SYNC_REASON_FLUSH);
 		return 0;
