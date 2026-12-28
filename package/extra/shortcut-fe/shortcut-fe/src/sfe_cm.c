@@ -771,6 +771,13 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 					memcpy(sic.src_mac_xlate, pppoe_info.client_mac, ETH_ALEN);
 				}
 			} else {
+				/*
+				 * Keep the fallback rule on the actual WAN ppp
+				 * device instead of a route lookup device that
+				 * can belong to a different multi-dial link.
+				 */
+				if (wan_src)
+					src_dev = ppp_dev;
 				sfe_cm_incr_exceptions(SFE_CM_EXCEPTION_PPPOE_NO_SESSION);
 			}
 		}

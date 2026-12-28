@@ -1418,6 +1418,13 @@ create_new_connection:
 					memcpy(sic.src_mac_xlate, pppoe_info.client_mac, ETH_ALEN);
 				}
 			} else {
+				/*
+				 * Keep the fallback rule on the actual WAN ppp
+				 * device instead of a route lookup device that
+				 * can belong to a different multi-dial link.
+				 */
+				if (wan_src)
+					src_dev = ppp_dev;
 				fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_PPPOE_NO_SESSION);
 			}
 		}
