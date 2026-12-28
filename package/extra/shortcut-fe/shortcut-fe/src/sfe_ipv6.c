@@ -1524,22 +1524,20 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	pppoe_encap_event = sfe_ipv6_pppoe_encap_check(cm, skb, len);
 	if (unlikely(pppoe_encap_event)) {
 		struct sfe_ipv6_connection *c = cm->connection;
+		u16 rule_sid __maybe_unused = cm->pppoe_session_id;
+
 		sfe_ipv6_remove_connection(si, c);
 		si->exception_events[pppoe_encap_event]++;
 		si->packets_not_forwarded++;
 		spin_unlock_bh(&si->lock);
 
-		{
-			u16 rule_sid __maybe_unused = cm->pppoe_session_id;
-
-			if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM)
-				DEBUG_TRACE("insufficient headroom for PPPoE encap on UDP flow\n");
-			else if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE)
-				DEBUG_TRACE("PPPoE session gone for encap on UDP flow: sid %u\n",
-					    rule_sid);
-			else
-				DEBUG_TRACE("PPPoE payload too big for encap on UDP flow\n");
-		}
+		if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM)
+			DEBUG_TRACE("insufficient headroom for PPPoE encap on UDP flow\n");
+		else if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE)
+			DEBUG_TRACE("PPPoE session gone for encap on UDP flow: sid %u\n",
+				    rule_sid);
+		else
+			DEBUG_TRACE("PPPoE payload too big for encap on UDP flow\n");
 		sfe_ipv6_flush_connection(si, c, SFE_SYNC_REASON_FLUSH);
 		return 0;
 	}
@@ -2028,22 +2026,20 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 	pppoe_encap_event = sfe_ipv6_pppoe_encap_check(cm, skb, len);
 	if (unlikely(pppoe_encap_event)) {
 		struct sfe_ipv6_connection *c = cm->connection;
+		u16 rule_sid __maybe_unused = cm->pppoe_session_id;
+
 		sfe_ipv6_remove_connection(si, c);
 		si->exception_events[pppoe_encap_event]++;
 		si->packets_not_forwarded++;
 		spin_unlock_bh(&si->lock);
 
-		{
-			u16 rule_sid __maybe_unused = cm->pppoe_session_id;
-
-			if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM)
-				DEBUG_TRACE("insufficient headroom for PPPoE encap on TCP flow\n");
-			else if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE)
-				DEBUG_TRACE("PPPoE session gone for encap on TCP flow: sid %u\n",
-					    rule_sid);
-			else
-				DEBUG_TRACE("PPPoE payload too big for encap on TCP flow\n");
-		}
+		if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_NO_HEADROOM)
+			DEBUG_TRACE("insufficient headroom for PPPoE encap on TCP flow\n");
+		else if (pppoe_encap_event == SFE_IPV6_EXCEPTION_EVENT_PPPOE_SESSION_GONE)
+			DEBUG_TRACE("PPPoE session gone for encap on TCP flow: sid %u\n",
+				    rule_sid);
+		else
+			DEBUG_TRACE("PPPoE payload too big for encap on TCP flow\n");
 		sfe_ipv6_flush_connection(si, c, SFE_SYNC_REASON_FLUSH);
 		return 0;
 	}
