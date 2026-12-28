@@ -345,6 +345,7 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 	struct nf_conntrack_tuple orig_tuple;
 	struct nf_conntrack_tuple reply_tuple;
 	struct sfe_pppoe_session_info pppoe_info;
+	struct net_device *in_ppp = NULL;
 	bool pppoe_rule = false;
 	bool pppoe_src = false;
 	bool in_is_ppp = false;
@@ -724,7 +725,6 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 	 */
 	if (sfe_pppoe_is_enabled()) {
 		struct net_device *ppp_dev = NULL;
-		struct net_device *in_ppp = NULL;
 		bool wan_src = false;
 
 		if ((dest_dev_tmp->flags & IFF_POINTOPOINT) &&
@@ -781,9 +781,6 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 				sfe_cm_incr_exceptions(SFE_CM_EXCEPTION_PPPOE_NO_SESSION);
 			}
 		}
-
-		if (in_ppp)
-			dev_put(in_ppp);
 	}
 
 	sic.src_dev = src_dev;
@@ -799,6 +796,8 @@ static unsigned int sfe_cm_post_routing(struct sk_buff *skb, int is_v4)
 	}
 
 	sfe_pppoe_put_session_info(&pppoe_info);
+	if (in_ppp)
+		dev_put(in_ppp);
 
 	/*
 	 * If we had bridge ports then release them too.

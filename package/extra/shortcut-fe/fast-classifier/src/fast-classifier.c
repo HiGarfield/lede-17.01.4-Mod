@@ -890,6 +890,7 @@ static unsigned int fast_classifier_post_routing(struct sk_buff *skb, bool is_v4
 	struct nf_conntrack_tuple reply_tuple;
 	struct sfe_connection *conn;
 	struct sfe_pppoe_session_info pppoe_info;
+	struct net_device *in_ppp = NULL;
 	bool pppoe_rule = false;
 	bool pppoe_src = false;
 	bool in_is_ppp = false;
@@ -1371,7 +1372,6 @@ create_new_connection:
 	 */
 	if (sfe_pppoe_is_enabled()) {
 		struct net_device *ppp_dev = NULL;
-		struct net_device *in_ppp = NULL;
 		bool wan_src = false;
 
 		if ((dest_dev_tmp->flags & IFF_POINTOPOINT) &&
@@ -1428,9 +1428,6 @@ create_new_connection:
 				fast_classifier_incr_exceptions(FAST_CL_EXCEPTION_PPPOE_NO_SESSION);
 			}
 		}
-
-		if (in_ppp)
-			dev_put(in_ppp);
 	}
 
 	sic.src_dev = src_dev;
@@ -1482,6 +1479,8 @@ create_new_connection:
 	}
 
 done4:
+	if (in_ppp)
+		dev_put(in_ppp);
 	sfe_pppoe_put_session_info(&pppoe_info);
 
 	/*
