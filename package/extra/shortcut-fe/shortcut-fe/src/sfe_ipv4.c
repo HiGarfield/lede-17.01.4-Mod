@@ -2376,7 +2376,8 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
  * within Linux has all of the correct state should it need it.
  */
 static int sfe_ipv4_recv_icmp(struct sfe_ipv4 *si, struct sk_buff *skb, struct net_device *dev,
-			      unsigned int len, struct sfe_ipv4_ip_hdr *iph, unsigned int ihl)
+			      unsigned int len, struct sfe_ipv4_ip_hdr *iph, unsigned int ihl,
+			      struct sfe_pppoe_info *pppoe)
 {
 	struct icmphdr *icmph;
 	struct sfe_ipv4_ip_hdr *icmp_iph;
@@ -2585,6 +2586,23 @@ static int sfe_ipv4_recv_icmp(struct sfe_ipv4 *si, struct sk_buff *skb, struct n
 	}
 
 	/*
+	 * Validate the PPPoE session before flushing the matched connection.
+	 * An ICMP error report in another PPPoE session must not tear down
+	 * this rule.
+	 */
+	if (unlikely(pppoe || (cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_DECAP))) {
+		if (!sfe_ipv4_pppoe_decap_ok(cm, pppoe)) {
+			if (pppoe)
+				si->exception_events[SFE_IPV4_EXCEPTION_EVENT_PPPOE_SESSION_MISMATCH]++;
+			else
+				si->exception_events[SFE_IPV4_EXCEPTION_EVENT_PPPOE_HEADER_MISSING]++;
+			si->packets_not_forwarded++;
+			spin_unlock_bh(&si->lock);
+			return 0;
+		}
+	}
+
+	/*
 	 * We found a connection so now remove it from the connection list and flush
 	 * its state.
 	 */
@@ -2749,7 +2767,7 @@ int sfe_ipv4_recv(struct net_device *dev, struct sk_buff *skb, struct sfe_pppoe_
 	}
 
 	if (IPPROTO_ICMP == protocol) {
-		return sfe_ipv4_recv_icmp(si, skb, dev, len, iph, ihl);
+		return sfe_ipv4_recv_icmp(si, skb, dev, len, iph, ihl, pppoe);
 	}
 
 	spin_lock_bh(&si->lock);
