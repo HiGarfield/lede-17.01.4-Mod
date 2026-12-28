@@ -2181,10 +2181,10 @@ static ssize_t fast_classifier_set_skip_bridge_ingress(struct device *dev,
 	int ret;
 
 	ret = kstrtol(buf, 0, &new);
-	if (ret || ((int)new != new))
+	if (ret || new < 0 || new > 1)
 		return -EINVAL;
 
-	WRITE_ONCE(skip_to_bridge_ingress, new ? true : false);
+	WRITE_ONCE(skip_to_bridge_ingress, new != 0);
 
 	return size;
 }
