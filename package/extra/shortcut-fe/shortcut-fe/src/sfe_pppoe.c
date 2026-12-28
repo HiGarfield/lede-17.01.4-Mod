@@ -17,6 +17,7 @@
 
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/etherdevice.h>
 #include <linux/if_arp.h>
 #include <linux/if_pppox.h>
 #include <linux/inetdevice.h>
@@ -262,10 +263,11 @@ static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid,
 		if (source_mac) {
 			bool server_src = !memcmp(s->server_mac, source_mac, ETH_ALEN);
 			bool client_src = !memcmp(s->client_mac, source_mac, ETH_ALEN);
+			bool dest_match = dest_mac &&
+					  (is_broadcast_ether_addr(dest_mac) ||
+					   !memcmp(s->server_mac, dest_mac, ETH_ALEN));
 
-			if (!server_src &&
-			    !(client_src && dest_mac &&
-			      !memcmp(s->server_mac, dest_mac, ETH_ALEN)))
+			if (!server_src && !(client_src && dest_match))
 				continue;
 		}
 		ppp_devs[count] = s->ppp_dev;
