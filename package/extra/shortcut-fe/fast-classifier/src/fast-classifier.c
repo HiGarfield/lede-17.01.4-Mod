@@ -1473,12 +1473,12 @@ create_new_connection:
 		kfree(conn);
 	}
 
+done4:
 	sfe_pppoe_put_session_info(&pppoe_info);
 
 	/*
 	 * If we had bridge ports then release them too.
 	 */
-done4:
 	if (dest_br_dev) {
 		dev_put(dest_br_dev);
 	}
