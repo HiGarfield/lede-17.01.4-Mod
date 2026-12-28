@@ -499,12 +499,14 @@ static struct net_device *sfe_pppoe_find_ppp_dev_for_addr(bool is_v4, const void
 
 			if (!in6_dev)
 				continue;
-			list_for_each_entry_rcu(ifa, &in6_dev->addr_list, if_list) {
+			read_lock_bh(&in6_dev->lock);
+			list_for_each_entry(ifa, &in6_dev->addr_list, if_list) {
 				if (ipv6_addr_equal(&ifa->addr, (const struct in6_addr *)addr)) {
 					match = true;
 					break;
 				}
 			}
+			read_unlock_bh(&in6_dev->lock);
 		}
 
 		if (!match)
