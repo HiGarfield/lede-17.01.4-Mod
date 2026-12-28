@@ -1616,9 +1616,6 @@ static int sfe_ipv4_recv_udp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 			eth->h_source[2] = cm->xmit_src_mac[2];
 		}
 
-		if (unlikely(cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_ENCAP))
-			skb->protocol = htons(ETH_P_PPP_SES);
-
 		skb_reset_mac_header(skb);
 		skb_reset_mac_len(skb);
 	}
@@ -2312,9 +2309,6 @@ static int sfe_ipv4_recv_tcp(struct sfe_ipv4 *si, struct sk_buff *skb, struct ne
 			eth->h_source[1] = cm->xmit_src_mac[1];
 			eth->h_source[2] = cm->xmit_src_mac[2];
 		}
-
-		if (unlikely(cm->flags & SFE_IPV4_CONNECTION_MATCH_FLAG_PPPOE_ENCAP))
-			skb->protocol = htons(ETH_P_PPP_SES);
 
 		skb_reset_mac_header(skb);
 		skb_reset_mac_len(skb);

@@ -1728,9 +1728,6 @@ static int sfe_ipv6_recv_udp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 			eth->h_source[2] = cm->xmit_src_mac[2];
 		}
 
-		if (unlikely(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP))
-			skb->protocol = htons(ETH_P_PPP_SES);
-
 		skb_reset_mac_header(skb);
 		skb_reset_mac_len(skb);
 	}
@@ -2420,9 +2417,6 @@ static int sfe_ipv6_recv_tcp(struct sfe_ipv6 *si, struct sk_buff *skb, struct ne
 			eth->h_source[1] = cm->xmit_src_mac[1];
 			eth->h_source[2] = cm->xmit_src_mac[2];
 		}
-
-		if (unlikely(cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP))
-			skb->protocol = htons(ETH_P_PPP_SES);
 
 		skb_reset_mac_header(skb);
 		skb_reset_mac_len(skb);
