@@ -87,6 +87,7 @@ struct sfe_pppoe_removed_session {
  */
 static sfe_pppoe_ipv6_recv_t sfe_pppoe_ipv6_recv_cb;
 static sfe_pppoe_ipv6_flush_t sfe_pppoe_ipv6_flush_cb;
+static sfe_pppoe_ipv6_dev_flush_t sfe_pppoe_ipv6_dev_flush_cb;
 
 /*
  * sfe_pppoe_register_ipv6_cb()
@@ -100,6 +101,17 @@ void sfe_pppoe_register_ipv6_cb(sfe_pppoe_ipv6_recv_t recv_cb,
 	synchronize_rcu();
 }
 EXPORT_SYMBOL_GPL(sfe_pppoe_register_ipv6_cb);
+
+/*
+ * sfe_pppoe_register_ipv6_dev_flush_cb()
+ *	Register or unregister the IPv6 device rule flush callback.
+ */
+void sfe_pppoe_register_ipv6_dev_flush_cb(sfe_pppoe_ipv6_dev_flush_t dev_flush_cb)
+{
+	rcu_assign_pointer(sfe_pppoe_ipv6_dev_flush_cb, dev_flush_cb);
+	synchronize_rcu();
+}
+EXPORT_SYMBOL_GPL(sfe_pppoe_register_ipv6_dev_flush_cb);
 
 #ifdef SFE_SUPPORT_IPV6
 /*
@@ -135,6 +147,21 @@ static void sfe_pppoe_flush_ipv6(struct net_device *eth_dev, u16 sid,
 	cb = rcu_dereference(sfe_pppoe_ipv6_flush_cb);
 	if (cb)
 		cb(eth_dev, sid, server_mac);
+	rcu_read_unlock();
+}
+
+/*
+ * sfe_pppoe_flush_ipv6_dev()
+ *	Invoke the registered IPv6 device rule flush handler, if any.
+ */
+static void sfe_pppoe_flush_ipv6_dev(struct net_device *dev)
+{
+	sfe_pppoe_ipv6_dev_flush_t cb;
+
+	rcu_read_lock();
+	cb = rcu_dereference(sfe_pppoe_ipv6_dev_flush_cb);
+	if (cb)
+		cb(dev);
 	rcu_read_unlock();
 }
 
@@ -542,6 +569,7 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 	u16 old_sids[SFE_PPPOE_MAX_SESSIONS];
 	u8 old_server_macs[SFE_PPPOE_MAX_SESSIONS][ETH_ALEN];
 	struct net_device *bound_dev = NULL;
+	struct net_device *flush_dev = NULL;
 	int old_count = 0;
 	bool need_lookup = false;
 	int i;
@@ -602,6 +630,8 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 		}
 
 		bound_dev = ppp_dev;
+		dev_hold(ppp_dev);
+		flush_dev = ppp_dev;
 		s->ppp_dev = ppp_dev;
 		ppp_dev = NULL;		/* Ownership transferred to the session */
 		DEBUG_INFO("PPPoE session %u bound to %s\n", sid, s->ppp_dev->name);
@@ -613,6 +643,12 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 		sfe_pppoe_flush_ipv6(old_eth_devs[i], old_sids[i], old_server_macs[i]);
 		dev_put(old_eth_devs[i]);
 		dev_put(bound_dev);
+	}
+
+	if (flush_dev) {
+		sfe_ipv4_destroy_all_rules_for_dev(flush_dev);
+		sfe_pppoe_flush_ipv6_dev(flush_dev);
+		dev_put(flush_dev);
 	}
 
 	if (ppp_dev)

@@ -4224,6 +4224,7 @@ static int __init sfe_ipv6_init(void)
 	mod_timer(&si->timer, jiffies + ((HZ + 99) / 100));
 
 	sfe_pppoe_register_ipv6_cb(sfe_ipv6_recv, sfe_ipv6_destroy_all_rules_for_pppoe);
+	sfe_pppoe_register_ipv6_dev_flush_cb(sfe_ipv6_destroy_all_rules_for_dev);
 
 	return 0;
 
@@ -4252,6 +4253,7 @@ static void __exit sfe_ipv6_exit(void)
 	DEBUG_INFO("SFE IPv6 exit\n");
 
 	sfe_pppoe_register_ipv6_cb(NULL, NULL);
+	sfe_pppoe_register_ipv6_dev_flush_cb(NULL);
 
 	/*
 	 * Destroy all connections.

@@ -81,6 +81,7 @@ typedef int (*sfe_pppoe_ipv6_recv_t)(struct net_device *dev, struct sk_buff *skb
 				     struct sfe_pppoe_info *info);
 typedef void (*sfe_pppoe_ipv6_flush_t)(struct net_device *eth_dev, u16 sid,
 				       const u8 *server_mac);
+typedef void (*sfe_pppoe_ipv6_dev_flush_t)(struct net_device *dev);
 
 int sfe_pppoe_init(void);
 void sfe_pppoe_exit(void);
@@ -95,5 +96,6 @@ bool sfe_pppoe_add_header(struct sk_buff *skb, u16 sid, __be16 ppp_protocol,
 			  unsigned int l3_len);
 void sfe_pppoe_register_ipv6_cb(sfe_pppoe_ipv6_recv_t recv_cb,
 				sfe_pppoe_ipv6_flush_t flush_cb);
+void sfe_pppoe_register_ipv6_dev_flush_cb(sfe_pppoe_ipv6_dev_flush_t dev_flush_cb);
 
 #endif /* SHORTCUT_FE_SFE_PPPOE_H */
