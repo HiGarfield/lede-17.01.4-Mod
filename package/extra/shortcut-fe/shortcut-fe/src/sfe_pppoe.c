@@ -674,19 +674,27 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 		return 0;
 	}
 
-	if (ph->code == SFE_PPPOE_CODE_PADT) {
-		/* PADT may be sent by either the server or the client. */
-		sfe_pppoe_session_flush(dev, sid, eth->h_source, eth->h_dest);
-		return 0;
-	}
-	if (ph->code == SFE_PPPOE_CODE_PADS) {
-		if (unlikely(skb->pkt_type != PACKET_HOST))
+	if (skb->protocol == htons(ETH_P_PPP_DISC)) {
+		if (ph->code == SFE_PPPOE_CODE_PADT) {
+			/* PADT may be sent by either the server or the client. */
+			sfe_pppoe_session_flush(dev, sid, eth->h_source, eth->h_dest);
 			return 0;
-		sfe_pppoe_session_learn(dev, sid, eth->h_source, eth->h_dest, NULL);
+		}
+		if (ph->code == SFE_PPPOE_CODE_PADS) {
+			if (unlikely(skb->pkt_type != PACKET_HOST))
+				return 0;
+			sfe_pppoe_session_learn(dev, sid, eth->h_source, eth->h_dest, NULL);
+			return 0;
+		}
+		DEBUG_TRACE("unsupported PPPoE discovery code %#x\n", ph->code);
 		return 0;
 	}
+
+	if (unlikely(skb->protocol != htons(ETH_P_PPP_SES)))
+		return 0;
+
 	if (unlikely(ph->code != SFE_PPPOE_CODE_SESSION)) {
-		DEBUG_TRACE("unsupported PPPoE code %#x\n", ph->code);
+		DEBUG_TRACE("unsupported PPPoE session code %#x\n", ph->code);
 		return 0;
 	}
 	if (unlikely(skb->pkt_type != PACKET_HOST))
