@@ -642,6 +642,9 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	if (unlikely(!pskb_may_pull(skb, SFE_PPPOE_SES_HLEN)))
 		return 0;
 
+	/* pskb_may_pull() may have reallocated the skb head. */
+	eth = eth_hdr(skb);
+
 	ppp = (struct sfe_ppp_hdr *)(skb->data + sizeof(struct pppoe_hdr));
 	switch (ntohs(ppp->protocol)) {
 	case PPP_IP:
