@@ -9,8 +9,8 @@ PKG_NAME:=smartdns
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/pymumu/smartdns.git
-PKG_SOURCE_VERSION:=731f3c1e995efbe18aa6af218a87e2ee2aa65ffa
-PKG_MIRROR_HASH:=2e3fc1ac5d34bb0db6ea251585969c68dd6cc48093cda0a8beebe69078aac1c6
+PKG_SOURCE_VERSION:=dba9b1e9a68cc09c9211de884e20c35ca77f973e
+PKG_MIRROR_HASH:=901bba2f43e586516cc1ba5dc240f5f5cc5e3c60ec0d6c6ab6ab6a440cc48753
 PKG_RELEASE:=1
 
 PKG_MAINTAINER:=Nick Peng <pymumu@gmail.com>
