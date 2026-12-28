@@ -239,6 +239,7 @@ static bool sfe_cm_find_dev_and_mac_addr(struct sk_buff *skb, sfe_ip_addr_t *add
 	struct rt6_info *rt6 = NULL;
 	struct dst_entry *dst;
 	struct net_device *mac_dev;
+	unsigned char ha[MAX_ADDR_LEN];
 
 	/*
 	 * If we have skb provided, use it as the original code is unable
@@ -304,7 +305,8 @@ skip_dst_lookup:
 		goto ret_fail;
 	}
 
-	memcpy(mac_addr, neigh->ha, (size_t)min((int)mac_dev->addr_len, ETH_ALEN));
+	neigh_ha_snapshot(ha, neigh, mac_dev);
+	memcpy(mac_addr, ha, (size_t)min((int)mac_dev->addr_len, ETH_ALEN));
 
 	dev_hold(mac_dev);
 	*dev = mac_dev;
