@@ -806,7 +806,8 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 	if (l3_proto == htons(ETH_P_IP)) {
 		if (needs_bind &&
 		    likely(pskb_may_pull(skb, sizeof(struct iphdr))) &&
-		    likely((skb->data[0] >> 4) == 4)) {
+		    likely((skb->data[0] >> 4) == 4) &&
+		    likely((skb->data[0] & 0xf) >= 5)) {
 			__be32 addr4;
 
 			memcpy(&addr4, skb->data + offsetof(struct iphdr, daddr),
