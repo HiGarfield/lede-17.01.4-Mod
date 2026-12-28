@@ -912,12 +912,13 @@ void sfe_pppoe_put_session_info(struct sfe_pppoe_session_info *info)
 EXPORT_SYMBOL_GPL(sfe_pppoe_put_session_info);
 
 /*
- * sfe_pppoe_other_ppp_up()
- *	Check whether another PPP interface is still registered and up.  Used to
- *	avoid flushing unbound sessions that may belong to a concurrent PPPoE
- *	dial when one unrelated PPP link disappears.
+ * sfe_pppoe_other_ppp_dev()
+ *	Check whether another PPP interface is still registered.  Used to avoid
+ *	flushing unbound sessions that may belong to a concurrent PPPoE dial when
+ *	one unrelated PPP link disappears.  A concurrent dial can have a
+ *	registered interface that is not up yet, so do not require IFF_UP.
  */
-static bool sfe_pppoe_other_ppp_up(const struct net_device *self)
+static bool sfe_pppoe_other_ppp_dev(const struct net_device *self)
 {
 	struct net_device *dev;
 	bool found = false;
@@ -926,7 +927,7 @@ static bool sfe_pppoe_other_ppp_up(const struct net_device *self)
 	for_each_netdev_rcu(&init_net, dev) {
 		if (dev == self || dev->type != ARPHRD_PPP)
 			continue;
-		if ((dev->flags & IFF_UP) && dev->reg_state == NETREG_REGISTERED) {
+		if (dev->reg_state == NETREG_REGISTERED) {
 			found = true;
 			break;
 		}
@@ -952,7 +953,7 @@ static int sfe_pppoe_device_event(struct notifier_block *this, unsigned long eve
 		sfe_pppoe_session_flush_dev(dev);
 		if (dev->type == ARPHRD_PPP &&
 		    (event == NETDEV_DOWN || event == NETDEV_UNREGISTER) &&
-		    !sfe_pppoe_other_ppp_up(dev))
+		    !sfe_pppoe_other_ppp_dev(dev))
 			sfe_pppoe_session_flush_unbound();
 	}
 
