@@ -2055,7 +2055,7 @@ static ssize_t fast_classifier_set_offload_at_pkts(struct device *dev,
 	int ret;
 
 	ret = kstrtol(buf, 0, &new);
-	if (ret || ((int)new != new))
+	if (ret || new < 0 || ((int)new != new))
 		return -EINVAL;
 
 	WRITE_ONCE(offload_at_pkts, (int)new);
