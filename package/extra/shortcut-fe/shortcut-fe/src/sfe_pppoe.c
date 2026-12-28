@@ -947,12 +947,13 @@ static int sfe_pppoe_device_event(struct notifier_block *this, unsigned long eve
 {
 	struct net_device *dev = SFE_PPPOE_DEV_EVENT_PTR(ptr);
 
-	if (dev && (event == NETDEV_DOWN || event == NETDEV_UNREGISTER ||
-		    event == NETDEV_CHANGEMTU || event == NETDEV_CHANGEADDR ||
-		    event == NETDEV_CHANGEUPPER)) {
+	if (dev && (event == NETDEV_GOING_DOWN || event == NETDEV_DOWN ||
+		    event == NETDEV_UNREGISTER || event == NETDEV_CHANGEMTU ||
+		    event == NETDEV_CHANGEADDR || event == NETDEV_CHANGEUPPER)) {
 		sfe_pppoe_session_flush_dev(dev);
 		if (dev->type == ARPHRD_PPP &&
-		    (event == NETDEV_DOWN || event == NETDEV_UNREGISTER) &&
+		    (event == NETDEV_GOING_DOWN || event == NETDEV_DOWN ||
+		     event == NETDEV_UNREGISTER) &&
 		    !sfe_pppoe_other_ppp_dev(dev))
 			sfe_pppoe_session_flush_unbound();
 	}
