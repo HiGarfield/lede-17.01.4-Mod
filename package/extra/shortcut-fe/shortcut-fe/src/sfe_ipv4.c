@@ -4052,7 +4052,7 @@ static ssize_t sfe_ipv4_set_flow_cookie(struct device *dev,
 	struct sfe_ipv4 *si = &__si;
 	long val;
 
-	if (kstrtol(buf, 0, &val) || ((int)val != val)) {
+	if (kstrtol(buf, 10, &val) || ((int)val != val)) {
 		return -EINVAL;
 	}
 
