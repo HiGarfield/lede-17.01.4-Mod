@@ -421,6 +421,18 @@ static bool sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 }
 
 /*
+ * sfe_pppoe_ppp_dev_usable()
+ *	Return whether a device can currently be bound to a PPPoE session.
+ */
+static inline bool sfe_pppoe_ppp_dev_usable(const struct net_device *dev)
+{
+	return (dev->flags & IFF_POINTOPOINT) &&
+	       dev->type == ARPHRD_PPP &&
+	       (dev->flags & IFF_UP) &&
+	       dev->reg_state == NETREG_REGISTERED;
+}
+
+/*
  * sfe_pppoe_find_ppp_dev_for_addr()
  *	Find the PPP network device owning a local IP address.  Only called once
  *	per session while binding the wire session to its pppX interface.
@@ -434,7 +446,7 @@ static struct net_device *sfe_pppoe_find_ppp_dev_for_addr(bool is_v4, const void
 	for_each_netdev_rcu(&init_net, dev) {
 		bool match = false;
 
-		if (!(dev->flags & IFF_POINTOPOINT) || dev->type != ARPHRD_PPP)
+		if (!sfe_pppoe_ppp_dev_usable(dev))
 			continue;
 
 		if (is_v4) {
@@ -533,7 +545,7 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 
 	spin_lock_bh(&sfe_pppoe_lock);
 	s = sfe_pppoe_session_find(eth_dev, sid, server_mac);
-	if (s && !s->ppp_dev) {
+	if (s && !s->ppp_dev && sfe_pppoe_ppp_dev_usable(ppp_dev)) {
 		/*
 		 * A ppp device must map to a single PPPoE session.  Drop any
 		 * stale session still bound to this device (for example after
@@ -788,7 +800,7 @@ bool sfe_pppoe_find_for_rule(struct net_device *ppp_dev,
 	int i;
 
 	if (!sfe_pppoe_is_enabled() || !ppp_dev ||
-	    !(ppp_dev->flags & IFF_POINTOPOINT) || ppp_dev->type != ARPHRD_PPP)
+	    !sfe_pppoe_ppp_dev_usable(ppp_dev))
 		return false;
 
 	spin_lock_bh(&sfe_pppoe_lock);
