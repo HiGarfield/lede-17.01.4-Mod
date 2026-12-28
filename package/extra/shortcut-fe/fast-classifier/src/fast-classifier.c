@@ -1758,7 +1758,20 @@ static void fast_classifier_rule_flushed(struct sfe_connection_sync *sis)
 					 sis->src_port, sis->dest_port,
 					 (unsigned char)sis->protocol,
 					 !sis->is_v6);
-	if (conn && conn->offloaded) {
+	if (!conn) {
+		spin_unlock_bh(&sfe_connections_lock);
+		return;
+	}
+
+	if (sis->reason == SFE_SYNC_REASON_DESTROY) {
+		hash_del(&conn->hl);
+		sfe_connections_size--;
+		spin_unlock_bh(&sfe_connections_lock);
+		fast_classifier_destroy_connection(conn);
+		return;
+	}
+
+	if (conn->offloaded) {
 		conn->offloaded = 0;
 		notify = true;
 
