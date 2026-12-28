@@ -3568,7 +3568,7 @@ static bool sfe_ipv4_debug_dev_read_connections_connection(struct sfe_ipv4 *si, 
 	spin_lock_bh(&si->lock);
 
 	for (c = si->all_connections_head; c; c = c->all_connections_next) {
-		if (c->debug_read_seq < si->debug_read_seq) {
+		if (c->debug_read_seq != si->debug_read_seq) {
 			c->debug_read_seq = si->debug_read_seq;
 			break;
 		}
