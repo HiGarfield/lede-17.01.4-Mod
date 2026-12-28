@@ -196,6 +196,7 @@ int sfe_cm_recv(struct sk_buff *skb)
 
 	if (likely(htons(ETH_P_IPV6) == skb->protocol)) {
 		struct inet6_dev *in_dev;
+		bool has_addr;
 
 		/*
 		 * Does our input device support IPv6 processing?
@@ -210,7 +211,10 @@ int sfe_cm_recv(struct sk_buff *skb)
 		 * Does it have an IPv6 address?  If it doesn't then we can't do anything
 		 * interesting here!
 		 */
-		if (unlikely(list_empty(&in_dev->addr_list))) {
+		read_lock_bh(&in_dev->lock);
+		has_addr = !list_empty(&in_dev->addr_list);
+		read_unlock_bh(&in_dev->lock);
+		if (unlikely(!has_addr)) {
 			DEBUG_TRACE("no IPv6 address for device: %s\n", dev->name);
 			return 0;
 		}
