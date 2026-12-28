@@ -185,7 +185,8 @@ int sfe_ipv4_recv(struct net_device *dev, struct sk_buff *skb, struct sfe_pppoe_
 int sfe_ipv4_create_rule(struct sfe_connection_create *sic);
 void sfe_ipv4_destroy_rule(struct sfe_connection_destroy *sid);
 void sfe_ipv4_destroy_all_rules_for_dev(struct net_device *dev);
-void sfe_ipv4_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid);
+void sfe_ipv4_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid,
+					  const u8 *server_mac);
 void sfe_ipv4_register_sync_rule_callback(sfe_sync_rule_callback_t callback);
 void sfe_ipv4_update_rule(struct sfe_connection_create *sic);
 void sfe_ipv4_mark_rule(struct sfe_connection_mark *mark);
@@ -198,7 +199,8 @@ int sfe_ipv6_recv(struct net_device *dev, struct sk_buff *skb, struct sfe_pppoe_
 int sfe_ipv6_create_rule(struct sfe_connection_create *sic);
 void sfe_ipv6_destroy_rule(struct sfe_connection_destroy *sid);
 void sfe_ipv6_destroy_all_rules_for_dev(struct net_device *dev);
-void sfe_ipv6_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid);
+void sfe_ipv6_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid,
+					  const u8 *server_mac);
 void sfe_ipv6_register_sync_rule_callback(sfe_sync_rule_callback_t callback);
 void sfe_ipv6_update_rule(struct sfe_connection_create *sic);
 void sfe_ipv6_mark_rule(struct sfe_connection_mark *mark);
@@ -223,7 +225,8 @@ static inline void sfe_ipv6_destroy_all_rules_for_dev(struct net_device *dev)
 	return;
 }
 
-static inline void sfe_ipv6_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid)
+static inline void sfe_ipv6_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid,
+							const u8 *server_mac)
 {
 	return;
 }

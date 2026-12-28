@@ -110,14 +110,15 @@ static int sfe_pppoe_recv_ipv6(struct net_device *dev, struct sk_buff *skb,
  * sfe_pppoe_flush_ipv6()
  *	Invoke the registered IPv6 flush handler, if any.
  */
-static void sfe_pppoe_flush_ipv6(struct net_device *eth_dev, u16 sid)
+static void sfe_pppoe_flush_ipv6(struct net_device *eth_dev, u16 sid,
+				 const u8 *server_mac)
 {
 	sfe_pppoe_ipv6_flush_t cb;
 
 	rcu_read_lock();
 	cb = rcu_dereference(sfe_pppoe_ipv6_flush_cb);
 	if (cb)
-		cb(eth_dev, sid);
+		cb(eth_dev, sid, server_mac);
 	rcu_read_unlock();
 }
 
@@ -149,6 +150,7 @@ void sfe_pppoe_set_enabled(bool enable)
 		struct net_device *eth_dev;
 		struct net_device *ppp_dev;
 		u16 sid;
+		u8 server_mac[ETH_ALEN];
 
 		spin_lock_bh(&sfe_pppoe_lock);
 		if (!s->in_use) {
@@ -159,11 +161,12 @@ void sfe_pppoe_set_enabled(bool enable)
 		eth_dev = s->eth_dev;
 		ppp_dev = s->ppp_dev;
 		sid = s->sid;
+		memcpy(server_mac, s->server_mac, ETH_ALEN);
 		memset(s, 0, sizeof(*s));
 		spin_unlock_bh(&sfe_pppoe_lock);
 
-		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid);
-		sfe_pppoe_flush_ipv6(eth_dev, sid);
+		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid, server_mac);
+		sfe_pppoe_flush_ipv6(eth_dev, sid, server_mac);
 		dev_put(eth_dev);
 		if (ppp_dev)
 			dev_put(ppp_dev);
@@ -221,6 +224,7 @@ EXPORT_SYMBOL_GPL(sfe_pppoe_session_active);
 static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid, const u8 *source_mac)
 {
 	struct net_device *ppp_devs[SFE_PPPOE_MAX_SESSIONS];
+	u8 server_macs[SFE_PPPOE_MAX_SESSIONS][ETH_ALEN];
 	int count = 0;
 	int i;
 
@@ -234,7 +238,9 @@ static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid, const u
 		    memcmp(s->server_mac, source_mac, ETH_ALEN) &&
 		    memcmp(s->client_mac, source_mac, ETH_ALEN))
 			continue;
-		ppp_devs[count++] = s->ppp_dev;
+		ppp_devs[count] = s->ppp_dev;
+		memcpy(server_macs[count], s->server_mac, ETH_ALEN);
+		count++;
 		memset(s, 0, sizeof(*s));
 	}
 	spin_unlock_bh(&sfe_pppoe_lock);
@@ -246,10 +252,9 @@ static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid, const u
 	 * Statistics must be synced back to conntrack before the rules vanish,
 	 * so that the slow path can take over seamlessly.
 	 */
-	sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid);
-	sfe_pppoe_flush_ipv6(eth_dev, sid);
-
 	for (i = 0; i < count; i++) {
+		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid, server_macs[i]);
+		sfe_pppoe_flush_ipv6(eth_dev, sid, server_macs[i]);
 		dev_put(eth_dev);
 		if (ppp_devs[i])
 			dev_put(ppp_devs[i]);
@@ -269,6 +274,7 @@ static void sfe_pppoe_session_flush_dev(struct net_device *dev)
 		struct net_device *eth_dev;
 		struct net_device *ppp_dev;
 		u16 sid;
+		u8 server_mac[ETH_ALEN];
 
 		spin_lock_bh(&sfe_pppoe_lock);
 		if (!s->in_use || (s->eth_dev != dev && s->ppp_dev != dev)) {
@@ -279,11 +285,12 @@ static void sfe_pppoe_session_flush_dev(struct net_device *dev)
 		eth_dev = s->eth_dev;
 		ppp_dev = s->ppp_dev;
 		sid = s->sid;
+		memcpy(server_mac, s->server_mac, ETH_ALEN);
 		memset(s, 0, sizeof(*s));
 		spin_unlock_bh(&sfe_pppoe_lock);
 
-		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid);
-		sfe_pppoe_flush_ipv6(eth_dev, sid);
+		sfe_ipv4_destroy_all_rules_for_pppoe(eth_dev, sid, server_mac);
+		sfe_pppoe_flush_ipv6(eth_dev, sid, server_mac);
 		dev_put(eth_dev);
 		if (ppp_dev)
 			dev_put(ppp_dev);
@@ -301,6 +308,7 @@ static void sfe_pppoe_session_flush_unbound(void)
 {
 	struct net_device *eth_devs[SFE_PPPOE_MAX_SESSIONS];
 	u16 sids[SFE_PPPOE_MAX_SESSIONS];
+	u8 server_macs[SFE_PPPOE_MAX_SESSIONS][ETH_ALEN];
 	int count = 0;
 	int i;
 
@@ -312,14 +320,15 @@ static void sfe_pppoe_session_flush_unbound(void)
 			continue;
 		eth_devs[count] = s->eth_dev;
 		sids[count] = s->sid;
+		memcpy(server_macs[count], s->server_mac, ETH_ALEN);
 		count++;
 		memset(s, 0, sizeof(*s));
 	}
 	spin_unlock_bh(&sfe_pppoe_lock);
 
 	for (i = 0; i < count; i++) {
-		sfe_ipv4_destroy_all_rules_for_pppoe(eth_devs[i], sids[i]);
-		sfe_pppoe_flush_ipv6(eth_devs[i], sids[i]);
+		sfe_ipv4_destroy_all_rules_for_pppoe(eth_devs[i], sids[i], server_macs[i]);
+		sfe_pppoe_flush_ipv6(eth_devs[i], sids[i], server_macs[i]);
 		dev_put(eth_devs[i]);
 	}
 }
@@ -335,6 +344,7 @@ static bool sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 	struct sfe_pppoe_session *s;
 	struct net_device *old_eth_dev = NULL;
 	struct net_device *old_ppp_dev = NULL;
+	u8 old_server_mac[ETH_ALEN];
 	u16 old_sid = 0;
 	int i, j;
 
@@ -380,6 +390,7 @@ static bool sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 		old_eth_dev = sfe_pppoe_sessions[i].eth_dev;
 		old_ppp_dev = sfe_pppoe_sessions[i].ppp_dev;
 		old_sid = sfe_pppoe_sessions[i].sid;
+		memcpy(old_server_mac, sfe_pppoe_sessions[i].server_mac, ETH_ALEN);
 	}
 
 	s = &sfe_pppoe_sessions[i];
@@ -397,8 +408,8 @@ static bool sfe_pppoe_session_learn(struct net_device *eth_dev, u16 sid,
 
 	if (old_eth_dev) {
 		DEBUG_INFO("evicting PPPoE session %u on %s\n", old_sid, old_eth_dev->name);
-		sfe_ipv4_destroy_all_rules_for_pppoe(old_eth_dev, old_sid);
-		sfe_pppoe_flush_ipv6(old_eth_dev, old_sid);
+		sfe_ipv4_destroy_all_rules_for_pppoe(old_eth_dev, old_sid, old_server_mac);
+		sfe_pppoe_flush_ipv6(old_eth_dev, old_sid, old_server_mac);
 		dev_put(old_eth_dev);
 		if (old_ppp_dev)
 			dev_put(old_ppp_dev);
@@ -479,6 +490,7 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 	struct net_device *ppp_dev = NULL;
 	struct net_device *old_eth_devs[SFE_PPPOE_MAX_SESSIONS];
 	u16 old_sids[SFE_PPPOE_MAX_SESSIONS];
+	u8 old_server_macs[SFE_PPPOE_MAX_SESSIONS][ETH_ALEN];
 	struct net_device *bound_dev = NULL;
 	int old_count = 0;
 	bool need_lookup = false;
@@ -534,6 +546,7 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 				continue;
 			old_eth_devs[old_count] = o->eth_dev;
 			old_sids[old_count] = o->sid;
+			memcpy(old_server_macs[old_count], o->server_mac, ETH_ALEN);
 			old_count++;
 			memset(o, 0, sizeof(*o));
 		}
@@ -546,8 +559,8 @@ static void sfe_pppoe_session_learn_addr(struct net_device *eth_dev, u16 sid,
 	spin_unlock_bh(&sfe_pppoe_lock);
 
 	for (i = 0; i < old_count; i++) {
-		sfe_ipv4_destroy_all_rules_for_pppoe(old_eth_devs[i], old_sids[i]);
-		sfe_pppoe_flush_ipv6(old_eth_devs[i], old_sids[i]);
+		sfe_ipv4_destroy_all_rules_for_pppoe(old_eth_devs[i], old_sids[i], old_server_macs[i]);
+		sfe_pppoe_flush_ipv6(old_eth_devs[i], old_sids[i], old_server_macs[i]);
 		dev_put(old_eth_devs[i]);
 		dev_put(bound_dev);
 	}

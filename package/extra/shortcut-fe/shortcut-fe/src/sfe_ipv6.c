@@ -3339,10 +3339,33 @@ another_round:
 }
 
 /*
+ * sfe_ipv6_pppoe_cm_match()
+ *	Check whether a connection match entry belongs to the given PPPoE
+ *	wire session.
+ */
+static inline bool sfe_ipv6_pppoe_cm_match(struct sfe_ipv6_connection_match *cm,
+					   struct net_device *eth_dev, u16 sid,
+					   const u8 *server_mac)
+{
+	if (!(cm->flags & (SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
+			   SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP)))
+		return false;
+	if (cm->pppoe_session_id != sid)
+		return false;
+	if (server_mac && memcmp(cm->pppoe_remote_mac, server_mac, ETH_ALEN))
+		return false;
+	return ((cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) &&
+		cm->xmit_dev == eth_dev) ||
+	       ((cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP) &&
+		cm->match_dev == eth_dev);
+}
+
+/*
  * sfe_ipv6_destroy_all_rules_for_pppoe()
  *	Destroy all accelerated connections belonging to a PPPoE session.
  */
-void sfe_ipv6_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid)
+void sfe_ipv6_destroy_all_rules_for_pppoe(struct net_device *eth_dev, u16 sid,
+					  const u8 *server_mac)
 {
 	struct sfe_ipv6 *si = &__si6;
 	struct sfe_ipv6_connection *c;
@@ -3353,22 +3376,9 @@ another_round:
 	for (c = si->all_connections_head; c; c = c->all_connections_next) {
 		struct sfe_ipv6_connection_match *orig_cm = c->original_match;
 		struct sfe_ipv6_connection_match *reply_cm = c->reply_match;
-		bool orig_match = (orig_cm->flags & (SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
-						     SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP)) &&
-				  orig_cm->pppoe_session_id == sid &&
-				  (((orig_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) &&
-				    orig_cm->xmit_dev == eth_dev) ||
-				   ((orig_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP) &&
-				    orig_cm->match_dev == eth_dev));
-		bool reply_match = (reply_cm->flags & (SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP |
-						      SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP)) &&
-				   reply_cm->pppoe_session_id == sid &&
-				   (((reply_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_ENCAP) &&
-				     reply_cm->xmit_dev == eth_dev) ||
-				    ((reply_cm->flags & SFE_IPV6_CONNECTION_MATCH_FLAG_PPPOE_DECAP) &&
-				     reply_cm->match_dev == eth_dev));
 
-		if (orig_match || reply_match)
+		if (sfe_ipv6_pppoe_cm_match(orig_cm, eth_dev, sid, server_mac) ||
+		    sfe_ipv6_pppoe_cm_match(reply_cm, eth_dev, sid, server_mac))
 			break;
 	}
 

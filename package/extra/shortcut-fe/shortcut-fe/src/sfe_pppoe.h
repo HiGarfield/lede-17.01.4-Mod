@@ -78,7 +78,8 @@ struct sfe_pppoe_session_info {
  */
 typedef int (*sfe_pppoe_ipv6_recv_t)(struct net_device *dev, struct sk_buff *skb,
 				     struct sfe_pppoe_info *info);
-typedef void (*sfe_pppoe_ipv6_flush_t)(struct net_device *eth_dev, u16 sid);
+typedef void (*sfe_pppoe_ipv6_flush_t)(struct net_device *eth_dev, u16 sid,
+				       const u8 *server_mac);
 
 int sfe_pppoe_init(void);
 void sfe_pppoe_exit(void);
