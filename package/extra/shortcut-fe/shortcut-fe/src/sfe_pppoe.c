@@ -232,7 +232,8 @@ EXPORT_SYMBOL_GPL(sfe_pppoe_session_active);
  * sfe_pppoe_session_flush()
  *	Remove one session and flush all accelerated rules associated with it.
  */
-static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid, const u8 *source_mac)
+static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid,
+				    const u8 *source_mac, const u8 *dest_mac)
 {
 	struct net_device *ppp_devs[SFE_PPPOE_MAX_SESSIONS];
 	u8 server_macs[SFE_PPPOE_MAX_SESSIONS][ETH_ALEN];
@@ -245,10 +246,15 @@ static void sfe_pppoe_session_flush(struct net_device *eth_dev, u16 sid, const u
 
 		if (!s->in_use || s->eth_dev != eth_dev || s->sid != sid)
 			continue;
-		if (source_mac &&
-		    memcmp(s->server_mac, source_mac, ETH_ALEN) &&
-		    memcmp(s->client_mac, source_mac, ETH_ALEN))
-			continue;
+		if (source_mac) {
+			bool server_src = !memcmp(s->server_mac, source_mac, ETH_ALEN);
+			bool client_src = !memcmp(s->client_mac, source_mac, ETH_ALEN);
+
+			if (!server_src &&
+			    !(client_src && dest_mac &&
+			      !memcmp(s->server_mac, dest_mac, ETH_ALEN)))
+				continue;
+		}
 		ppp_devs[count] = s->ppp_dev;
 		memcpy(server_macs[count], s->server_mac, ETH_ALEN);
 		count++;
@@ -654,7 +660,7 @@ int sfe_pppoe_recv(struct sk_buff *skb)
 
 	if (ph->code == SFE_PPPOE_CODE_PADT) {
 		/* PADT may be sent by either the server or the client. */
-		sfe_pppoe_session_flush(dev, sid, eth->h_source);
+		sfe_pppoe_session_flush(dev, sid, eth->h_source, eth->h_dest);
 		return 0;
 	}
 	if (ph->code == SFE_PPPOE_CODE_PADS) {
