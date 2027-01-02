@@ -9,7 +9,7 @@
  #include "mt76.h"
  
  #define CHAN2G(_idx, _freq) {			\
-@@ -1421,3 +1423,41 @@ enum mt76_dfs_state mt76_phy_dfs_state(s
+@@ -1431,3 +1433,41 @@ enum mt76_dfs_state mt76_phy_dfs_state(s
  	return MT_DFS_STATE_ACTIVE;
  }
  EXPORT_SYMBOL_GPL(mt76_phy_dfs_state);
@@ -62,7 +62,7 @@
  };
  
  struct mt76_channel_state {
-@@ -1204,4 +1206,6 @@ s8 mt76_get_rate_power_limits(struct mt7
+@@ -1191,4 +1193,6 @@ s8 mt76_get_rate_power_limits(struct mt7
  			      struct mt76_power_limits *dest,
  			      s8 target_power);
  
@@ -127,7 +127,7 @@
  	struct mt76x02_dev *dev;
 --- a/mt76x02.h
 +++ b/mt76x02.h
-@@ -285,4 +285,6 @@ mt76x02_rx_get_sta_wcid(struct mt76x02_s
+@@ -290,4 +290,6 @@ mt76x02_rx_get_sta_wcid(struct mt76x02_s
  		return &sta->vif->group_wcid;
  }
  
@@ -136,7 +136,7 @@
  #endif /* __MT76x02_H */
 --- a/mt76x02_util.c
 +++ b/mt76x02_util.c
-@@ -714,4 +714,23 @@ void mt76x02_config_mac_addr_list(struct
+@@ -729,4 +729,23 @@ void mt76x02_config_mac_addr_list(struct
  }
  EXPORT_SYMBOL_GPL(mt76x02_config_mac_addr_list);
  
